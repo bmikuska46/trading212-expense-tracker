@@ -48,7 +48,7 @@ const dayYear = dateFormat({ month: "short", day: "numeric", year: "numeric" });
 const moment = dateFormat({ month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
 function Mark({ color, dashed }: { color: string; dashed?: boolean }) {
-  return <span aria-hidden="true" className={cn("inline-block size-2 shrink-0 rounded-[2px]", dashed && "border")}
+  return <span aria-hidden="true" className={cn("inline-block size-2 shrink-0 rounded-full", dashed && "border")}
     style={dashed ? { borderColor: color } : { background: color }} />;
 }
 
@@ -135,11 +135,11 @@ export function LineChart({ times, series, format, axis, zero = false, label }: 
       {ticks.map((value) => <g key={value}>
         <line x1={margin.left} x2={margin.left + plot.width} y1={y(value)} y2={y(value)}
           className={value === 0 && zero ? "stroke-foreground/30" : "stroke-border"} strokeWidth={1} shapeRendering="crispEdges" />
-        <text x={margin.left - 8} y={y(value)} dy="0.32em" textAnchor="end" className="fill-faint font-mono text-[0.6875rem]">{axis(value)}</text>
+        <text x={margin.left - 8} y={y(value)} dy="0.32em" textAnchor="end" className="fill-faint tabular-nums text-[0.6875rem]">{axis(value)}</text>
       </g>)}
       {timeTicks.map((time, index) => <text key={index} x={x(time)} y={height - 6}
         textAnchor={tickCount === 1 ? "middle" : index === 0 ? "start" : index === tickCount - 1 ? "end" : "middle"}
-        className="fill-faint font-mono text-[0.6875rem]">{tickLabel(time)}</text>)}
+        className="fill-faint tabular-nums text-[0.6875rem]">{tickLabel(time)}</text>)}
       {series.map((line) => line.area && <path key={`${line.key}-area`} d={area(line)} style={{ fill: line.color }} fillOpacity={0.12} />)}
       {series.map((line) => <path key={line.key} d={path(line)} fill="none" style={{ stroke: line.color }} strokeWidth={line.dashed ? 1.5 : 2}
         strokeLinejoin="round" strokeLinecap="round" strokeDasharray={line.dashed ? "5 4" : undefined} />)}
@@ -149,7 +149,7 @@ export function LineChart({ times, series, format, axis, zero = false, label }: 
           style={{ fill: line.color }} className="stroke-card" strokeWidth={2} />;
       })}
       {ends.map(({ line, value, top }) => <text key={`${line.key}-label`} x={margin.left + plot.width + 8} y={top} dy="0.32em"
-        className="fill-muted-foreground font-mono text-[0.6875rem]">{format(value)}</text>)}
+        className="fill-muted-foreground tabular-nums text-[0.6875rem]">{format(value)}</text>)}
       {current !== null && <>
         <line x1={x(times[current])} x2={x(times[current])} y1={margin.top} y2={margin.top + plot.height}
           className="stroke-foreground/40" strokeWidth={1} shapeRendering="crispEdges" />
@@ -159,14 +159,14 @@ export function LineChart({ times, series, format, axis, zero = false, label }: 
       <rect x={margin.left} y={margin.top} width={plot.width} height={plot.height} fill="transparent" />
     </svg>}
     {current !== null && <div role="presentation"
-      className="pointer-events-none absolute top-0 z-10 rounded-md border bg-popover p-2.5 text-xs text-popover-foreground shadow-lg"
+      className="pointer-events-none absolute top-0 z-10 rounded-xl bg-popover/95 p-3 text-xs text-popover-foreground shadow-lg ring-1 ring-foreground/5 backdrop-blur-xl"
       style={{ left: tooltipLeft, width: tooltipWidth }}>
       <p className="font-medium">{moment.format(times[current])}</p>
       <dl className="mt-1.5 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1">
         {shown.map((line) => <div key={line.key} className="contents">
           <dt className="flex min-w-0 items-center gap-2 text-muted-foreground"><Mark color={line.color} dashed={line.dashed} />
             <span className="truncate">{line.label}</span></dt>
-          <dd className="text-right font-mono">{format(line.values[current]!)}</dd>
+          <dd className="text-right tabular-nums">{format(line.values[current]!)}</dd>
         </div>)}
       </dl>
     </div>}

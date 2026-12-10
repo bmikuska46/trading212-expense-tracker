@@ -61,7 +61,6 @@
     "filterButton": "Filtrovať",
     "caption": "Stav behu aplikácie",
     "noMatches": "Filtru nezodpovedá žiadna súčasť.",
-    "checksAgain": "overí znova",
     "checking": "Overujem",
     "check": "Overiť pripojenie"
   },
@@ -73,6 +72,9 @@
     "intro": "Každý používateľ má samostatnú zašifrovanú evidenciu a vlastný kľúč Trading 212. TypeSafe a Resend sú spoločné.",
     "email": "E-mail",
     "created": "Pridaný",
+    "lastSeen": "Naposledy aktívny",
+    "lastLogin": "Prihlásený {date}",
+    "never": "Nikdy",
     "you": "Vlastník",
     "pending": "Dočasné heslo",
     "active": "Aktívny",

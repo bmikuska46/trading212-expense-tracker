@@ -58,7 +58,7 @@ function period(t: T, start: string | null, end: string | null): string {
 const linkClass = "font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring";
 
 function Loading({ label, rows = 4 }: { label: string; rows?: number }) {
-  return <div role="status" aria-label={label} className="flex flex-col gap-2 p-3.5">
+  return <div role="status" aria-label={label} className="flex flex-col gap-2 p-4">
     {Array.from({ length: rows }, (_, index) => <Skeleton key={index} className="h-6" />)}
   </div>;
 }
@@ -92,7 +92,7 @@ function Upload() {
   }, [firstAccountId, getValues, setValue]);
   return <Card size="sm" className="gap-0 py-0">
     <PanelHeader id="upload-heading" title={t("title")} />
-    <CardContent className="px-3.5 py-3">
+    <CardContent className="px-4 py-3">
       {accounts.isPending ? <Loading label={t("loadingAccounts")} rows={1} /> :
         accounts.isError ? <p role="alert" className="text-sm text-destructive">{accounts.error.message}</p> :
         usable.length === 0 ? <Empty className="p-6">
@@ -137,7 +137,7 @@ function Upload() {
 }
 
 const features = tableFeatures({});
-const num = (value: number, tone?: string) => <span className={cn("font-mono", tone ?? (value === 0 && "text-faint"))}>{formatNumber(value)}</span>;
+const num = (value: number, tone?: string) => <span className={cn("tabular-nums", tone ?? (value === 0 && "text-faint"))}>{formatNumber(value)}</span>;
 const historyColumns = (t: T): ColumnDef<typeof features, Import>[] => [
   // Headers come from the column ids, see imports.history.columns.
   {
@@ -155,7 +155,7 @@ const historyColumns = (t: T): ColumnDef<typeof features, Import>[] => [
       {row.original.reviewStatus === "needs_review" && <Badge variant="warning">{t("review")}</Badge>}
     </div>,
   },
-  { id: "period", header: t("history.columns.period"), cell: ({ row }) => <span className="font-mono text-xs text-muted-foreground">{period(t, row.original.periodStart, row.original.periodEnd)}</span> },
+  { id: "period", header: t("history.columns.period"), cell: ({ row }) => <span className="tabular-nums text-xs text-muted-foreground">{period(t, row.original.periodStart, row.original.periodEnd)}</span> },
   { accessorKey: "rowCount", header: t("history.columns.rowCount"), cell: ({ row }) => num(row.original.rowCount) },
   { accessorKey: "insertedCount", header: t("history.columns.insertedCount"), cell: ({ row }) => num(row.original.insertedCount) },
   { accessorKey: "duplicateCount", header: t("history.columns.duplicateCount"), cell: ({ row }) => num(row.original.duplicateCount) },
@@ -166,7 +166,7 @@ const historyColumns = (t: T): ColumnDef<typeof features, Import>[] => [
       return num(problems, problems > 0 ? "text-destructive" : undefined);
     },
   },
-  { accessorKey: "createdAt", header: t("history.columns.createdAt"), cell: ({ row }) => <span className="font-mono text-xs text-faint">{row.original.createdAt.slice(0, 10)}</span> },
+  { accessorKey: "createdAt", header: t("history.columns.createdAt"), cell: ({ row }) => <span className="tabular-nums text-xs text-faint">{row.original.createdAt.slice(0, 10)}</span> },
 ];
 
 // Counts line up on the right; the account, period and upload date give way
@@ -199,7 +199,7 @@ function History() {
   return <Card size="sm" className="gap-0 py-0">
     <PanelHeader id="imports-heading" title={t("history.title")} count={query.data && formatNumber(query.data.total)} />
     {query.isPending ? <Loading label={t("history.loading")} /> :
-      query.isError ? <p role="alert" className="px-3.5 py-3 text-sm text-destructive">{query.error.message}</p> :
+      query.isError ? <p role="alert" className="px-4 py-3 text-sm text-destructive">{query.error.message}</p> :
       query.data.total === 0 ? <Empty className="py-10">
         <EmptyHeader>
           <EmptyTitle>{t("history.empty")}</EmptyTitle>
@@ -225,7 +225,7 @@ function History() {
     <CardFooter className={cn(footerClass, "flex-wrap justify-between gap-3 py-2")}>
       <span>{t("history.kept")}</span>
       {pages > 1 && <nav aria-label={t("history.pages")} className="flex items-center gap-3">
-        <span className="font-mono">{page}/{pages}</span>
+        <span className="tabular-nums">{page}/{pages}</span>
         <ButtonGroup>
           <Button size="icon-sm" variant="outline" aria-label={common("previous")} disabled={page <= 1} onClick={() => setPage(page - 1)}>
             <ChevronLeft aria-hidden="true" />
@@ -403,7 +403,7 @@ function MappingEditor(props: EditorProps) {
   });
   if (auto && suggestion.isPending) return <Card size="sm" className="gap-0 py-0">
     <PanelHeader id="mapping-heading" title={t("title")} count={t("newFormat")} />
-    <CardContent className="flex flex-col gap-3 px-3.5 py-3">
+    <CardContent className="flex flex-col gap-3 px-4 py-3">
       <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
         <Spinner aria-hidden="true" className="size-3.5" />
         {t("asking")}
@@ -458,7 +458,7 @@ function MappingForm({ detail, onSaved, report, suggested, suggestError }: Edito
         {suggest.isPending ? t("askingShort") : filled || suggestError ? t("suggestAgain") : t("suggest")}
       </Button>}
     </>} />
-    <CardContent className="flex flex-col gap-4 px-3.5 py-3">
+    <CardContent className="flex flex-col gap-4 px-4 py-3">
       {filled && !detail.mapping && <Alert className={alertClass}>
         <Sparkles aria-hidden="true" />
         <AlertTitle>{t("filled")}</AlertTitle>
@@ -528,7 +528,7 @@ function MappingForm({ detail, onSaved, report, suggested, suggestError }: Edito
           </Field>
           {currencySource === "fixed" ? <Field data-invalid={Boolean(errors.currencyFixed)}>
             <FieldLabel htmlFor="map-currency">{t("currencyCode")}</FieldLabel>
-            <Input id="map-currency" maxLength={3} autoComplete="off" className="h-7 font-mono text-[0.8125rem] uppercase" aria-invalid={Boolean(errors.currencyFixed)}
+            <Input id="map-currency" maxLength={3} autoComplete="off" className="h-7 tabular-nums text-[0.8125rem] uppercase" aria-invalid={Boolean(errors.currencyFixed)}
               {...form.register("currencyFixed", { validate: (value) => /^[A-Za-z]{3}$/.test(value.trim()) || t("enterCode") })} />
             {errors.currencyFixed && <FieldError>{errors.currencyFixed.message}</FieldError>}
           </Field> :
@@ -610,7 +610,7 @@ function DescribeRow({ row, header }: { row: StagingRow; header: string[] }) {
     return <div className="flex flex-col gap-0.5">
       <span className="font-medium">{record.payee || record.notes || record.action || t("noDescription")}</span>
       <span className="text-xs text-faint">
-        <span className="font-mono">{record.date}</span> · {isKind(record.kind) ? kind(record.kind) : record.kind} · <span className="font-mono text-muted-foreground">{formatMoney(record.amount, record.currency)}</span>
+        <span className="tabular-nums">{record.date}</span> · {isKind(record.kind) ? kind(record.kind) : record.kind} · <span className="tabular-nums text-muted-foreground">{formatMoney(record.amount, record.currency)}</span>
         {record.conversion && <> · {t.rich("conversion", {
           amount: formatEURCents(record.conversion.eurCents), mono, rate: record.conversion.rate, currency: record.currency, date: record.conversion.rateDate,
         })}</>}
@@ -619,7 +619,7 @@ function DescribeRow({ row, header }: { row: StagingRow; header: string[] }) {
   }
   if (row.record?.kind === "skip") return <span className="text-muted-foreground">{t("skipped", { action: row.record.action })}</span>;
   const values = row.correctedValues ?? row.values;
-  return <span className="font-mono text-xs break-all text-muted-foreground">
+  return <span className="tabular-nums text-xs break-all text-muted-foreground">
     {values.map((value, index) => `${header[index] ?? index + 1}: ${value}`).join("; ")}
   </span>;
 }
@@ -665,8 +665,8 @@ function Rows({ detail, onChanged, report }: { detail: ImportDetail; onChanged: 
           ...rowFilters.map((status) => ({ value: status, label: `${t(`rowStates.${status}`)} (${formatNumber(detail.rowCounts[status] ?? 0)})` }))]} />
     </>} />
     {rows.isPending ? <Loading label={t("rows.loading")} /> :
-      rows.isError ? <p role="alert" className="px-3.5 py-3 text-sm text-destructive">{rows.error.message}</p> :
-      items.length === 0 ? <p className="px-3.5 py-8 text-center text-xs text-muted-foreground">{t("rows.empty")}</p> :
+      rows.isError ? <p role="alert" className="px-4 py-3 text-sm text-destructive">{rows.error.message}</p> :
+      items.length === 0 ? <p className="px-4 py-8 text-center text-xs text-muted-foreground">{t("rows.empty")}</p> :
       <Table>
         <TableCaption className="sr-only">{t("rows.numbering")}</TableCaption>
         <TableHeader><TableRow className="hover:bg-transparent">
@@ -677,7 +677,7 @@ function Rows({ detail, onChanged, report }: { detail: ImportDetail; onChanged: 
           {editable && <TableHead scope="col" className={cn(headClass, "w-px")}><span className="sr-only">{common("actions")}</span></TableHead>}
         </TableRow></TableHeader>
         <TableBody>{items.map((row) => <TableRow key={row.row} className="hover:bg-muted/40">
-          <TableCell className={cn(cellClass, "text-right align-top font-mono text-xs text-faint")}>{row.row}</TableCell>
+          <TableCell className={cn(cellClass, "text-right align-top tabular-nums text-xs text-faint")}>{row.row}</TableCell>
           <TableCell className={cn(cellClass, "align-top")}>
             <Badge variant={row.status === "invalid" || row.status === "conflict" ? "destructive" : row.status === "valid" ? "default" : "outline"}>
               {t(`rowStates.${row.status}`)}
@@ -730,16 +730,16 @@ function Summary({ detail }: { detail: ImportDetail }) {
   return <Card size="sm" className="gap-0 py-0">
     <h2 className="sr-only">{t("summary.title")}</h2>
     <dl className="grid grid-cols-2 gap-px bg-border sm:grid-cols-4 xl:grid-cols-8">
-      {items.map(({ label, value, tone, wide }) => <div key={label} className={cn("flex flex-col gap-1 bg-card px-3.5 py-2.5", wide && "col-span-2")}>
-        <dt className="font-mono text-[0.6875rem] tracking-wider text-faint uppercase">{label}</dt>
-        <dd className={cn("font-mono", typeof value === "number" ? "text-base" : "text-[0.8125rem] leading-6", tone,
+      {items.map(({ label, value, tone, wide }) => <div key={label} className={cn("flex flex-col gap-1 bg-card px-4 py-2.5", wide && "col-span-2")}>
+        <dt className="text-xs font-medium text-faint">{label}</dt>
+        <dd className={cn("tabular-nums", typeof value === "number" ? "text-base" : "text-[0.8125rem] leading-6", tone,
           value === 0 && "text-faint")}>{typeof value === "number" ? formatNumber(value) : value}</dd>
       </div>)}
     </dl>
   </Card>;
 }
 
-const mono = (chunks: ReactNode) => <span className="font-mono">{chunks}</span>;
+const mono = (chunks: ReactNode) => <span className="tabular-nums">{chunks}</span>;
 
 // committedSummary sums up a committed import in a few sentences.
 function committedSummary(t: ReturnType<typeof useTranslations<"imports.detail">>, detail: ImportDetail): string {
@@ -820,7 +820,7 @@ function Review({ id }: { id: number }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="font-mono text-base font-medium break-all">{detail.filename}</h2>
+            <h2 className="tabular-nums text-base font-medium break-all">{detail.filename}</h2>
             <StateBadge state={detail.state} />
             {detail.reviewStatus === "needs_review" && <Badge variant="warning">{all("review")}</Badge>}
           </div>

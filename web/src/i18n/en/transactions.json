@@ -26,16 +26,17 @@
     "notes": "Notes",
     "amount": "Amount",
     "editHint": ", edit",
-    "importedHint": ", imported"
+    "importedHint": ", imported",
+    "changeCategory": "Category {category} for {payee}, change",
+    "findCategory": "Find a category",
+    "noCategory": "No matching category"
   },
   "summary": {
     "heading": "Totals for these filters",
     "income": "Income",
     "spending": "Spending",
     "net": "Net",
-    "transfers": "Transfers",
     "afterRefunds": "after {amount} refunds",
-    "notCounted": "not counted",
     "topSpending": "Top spending"
   },
   "filters": {
@@ -61,7 +62,11 @@
     "showAllPayees": ", show all payees",
     "oneImport": "One import",
     "showAllImports": ", show every import",
-    "clearAll": "Clear all"
+    "clearAll": "Clear all",
+    "month": "Month",
+    "previousMonth": "Previous month",
+    "thisMonth": "This month",
+    "nextMonth": "Next month"
   },
   "bulk": {
     "label": "Change selected transactions",
@@ -79,7 +84,7 @@
     "delete": "Delete",
     "keep": "Keep",
     "clear": "Clear",
-    "help": "Changes apply to all selected transactions or to none. An empty payee clears it. Imported originals are kept.",
+    "help": "Changes apply to all selected transactions or to none. Imported originals are kept.",
     "deleted": "{count, plural, one {Deleted # transaction.} other {Deleted # transactions.}}",
     "updated": "{count, plural, one {Updated # transaction.} other {Updated # transactions.}}"
   },
@@ -88,15 +93,15 @@
     "invalidAddress": "The address holds register settings that are not valid.",
     "fixFilters": "Change the highlighted filters.",
     "clearAll": "Clear all",
-    "emptyTitle": "No transactions match",
-    "emptyBody": "Change the filters, record an entry by hand or <link>import a CSV file</link>.",
+    "emptyTitle": "No transactions yet",
+    "emptyBody": "Record an entry by hand or <link>import a CSV file</link>.",
     "caption": "{total, plural, one {Showing {first}-{last} of # transaction.} other {Showing {first}-{last} of # transactions.}} Select rows to change several at once.",
     "range": "<b>{first}-{last}</b> of {total}",
-    "move": "move",
-    "select": "select",
-    "open": "open",
     "pages": "Pages",
-    "rows": "Rows"
+    "rows": "Rows",
+    "noMatchesTitle": "No matching transactions",
+    "noMatchesBody": "Nothing matches these filters. Change them or clear them to see every transaction.",
+    "clearFilters": "Clear filters"
   },
   "categorize": {
     "allDone": "Every transaction already has a category.",

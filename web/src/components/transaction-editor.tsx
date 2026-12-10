@@ -1,18 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useDeferredValue, useRef, useState, type ReactNode } from "react";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Autocomplete } from "@base-ui/react";
 import { Controller, useFieldArray, useForm, useWatch, type Path } from "react-hook-form";
 import { Plus, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import {
   createTransaction, deleteTransaction, getTransaction, listPayees, listTransactions, saveRule, updateTransaction,
-  ledgerQueries, type Account, type Entity, type Kind, type RuleSuggestion, type TransactionDetail, type TransactionInput,
+  ledgerQueries, type Account, type Entity, type Kind, type RegisterPage, type RuleSuggestion, type Transaction, type TransactionDetail, type TransactionInput,
 } from "@/lib/api";
 import { formatEURCents, formatMoney, todayIn } from "@/lib/format";
 import { showServerErrors } from "@/lib/forms";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { cn } from "@/lib/utils";
 import { alertClass, alertDescriptionClass, compactFields, legendClass } from "@/components/panel";
 import { SelectCombobox } from "@/components/select-combobox";
@@ -28,6 +29,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 export const kinds: Kind[] = ["expense", "income", "transfer", "refund"];
 export const isKind = (value: string): value is Kind => (kinds as string[]).includes(value);
+
+// patchRegister rewrites rows in every cached register page, so a saved change
+// shows before the refetch that follows it.
+export function patchRegister(client: QueryClient, change: (row: Transaction) => Transaction) {
+  client.setQueriesData<RegisterPage>({ queryKey: ["transactions"] }, (page) => page && { ...page, transactions: page.transactions.map(change) });
+}
 
 type SplitValues = { categoryId: string; amount: string; notes: string };
 type Values = {
@@ -91,7 +98,7 @@ function PayeeInput({ id, value, onChange, invalid, describedBy }: {
 }) {
   const t = useTranslations("editor");
   const query = value.trim();
-  const search = useDeferredValue(query);
+  const search = useDebouncedValue(query);
   const payees = useQuery({
     queryKey: ["payees", { q: search, pageSize: 20 }],
     queryFn: ({ signal }) => listPayees({ q: search, pageSize: 20 }, { signal }),
@@ -121,7 +128,7 @@ function RefundTarget({ value, onChange, payee, current, invalid }: {
   value: string; onChange: (value: string) => void; payee: string; current: TransactionDetail["refundOfTransaction"]; invalid: boolean;
 }) {
   const t = useTranslations("editor");
-  const search = useDeferredValue(payee.trim());
+  const search = useDebouncedValue(payee.trim());
   const expenses = useQuery({
     queryKey: ["transactions", { kind: "expense", q: search, pageSize: "50" }],
     queryFn: ({ signal }) => listTransactions({ kind: "expense", q: search, pageSize: "50" }, { signal }),
@@ -145,13 +152,13 @@ function RefundTarget({ value, onChange, payee, current, invalid }: {
 // Source details read like the settings panels: a mono label column beside
 // the values, inside a hairline box.
 function SourceDetails({ id, title, note, rows }: { id: string; title: string; note: string; rows: [string, ReactNode | null | undefined][] }) {
-  return <section aria-labelledby={id} className="rounded-lg border px-3 py-2.5">
+  return <section aria-labelledby={id} className="rounded-xl bg-muted/60 px-3 py-2.5">
     <h3 id={id} className={legendClass}>{title}</h3>
     <p className="mt-0.5 text-xs text-faint">{note}</p>
     <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-xs">
       {rows.filter(([, value]) => value).map(([label, value]) => <div key={label} className="contents">
-        <dt className="font-mono text-[0.6875rem] tracking-wider text-faint uppercase">{label}</dt>
-        <dd className="min-w-0 font-mono break-words">{value}</dd>
+        <dt className="text-xs font-medium text-faint">{label}</dt>
+        <dd className="min-w-0 tabular-nums break-words">{value}</dd>
       </div>)}
     </dl>
   </section>;
@@ -185,9 +192,9 @@ function ImportedOriginal({ detail }: { detail: TransactionDetail }) {
   ]} />;
 }
 
-function EditorForm({ detail, accounts, categories, account, timezone, onDone }: {
+function EditorForm({ detail, accounts, categories, account, timezone, onDone, onDirty }: {
   detail?: TransactionDetail; accounts: Account[]; categories: Entity[]; account?: number; timezone: string;
-  onDone: (message: string, suggestion: RuleSuggestion | null) => void;
+  onDone: (message: string, suggestion: RuleSuggestion | null) => void; onDirty: (dirty: boolean) => void;
 }) {
   const t = useTranslations("editor");
   const common = useTranslations("common");
@@ -201,7 +208,11 @@ function EditorForm({ detail, accounts, categories, account, timezone, onDone }:
   const uncategorized = categories.find((category) => category.system);
   const form = useForm<Values>({ defaultValues: initialValues(detail, eligible, account, timezone, uncategorized?.id) });
   const splits = useFieldArray({ control: form.control, name: "splits" });
-  const { errors } = form.formState;
+  const { errors, isDirty } = form.formState;
+  useEffect(() => {
+    onDirty(isDirty);
+    return () => onDirty(false);
+  }, [isDirty, onDirty]);
   const kind = useWatch({ control: form.control, name: "kind" });
   const accountId = useWatch({ control: form.control, name: "accountId" });
   const payee = useWatch({ control: form.control, name: "payee" });
@@ -229,6 +240,7 @@ function EditorForm({ detail, accounts, categories, account, timezone, onDone }:
       return updateTransaction(detail.id, confirmImport ? { ...input, confirmImport } : input);
     },
     onSuccess: (result, { confirmImport }) => {
+      if (detail) patchRegister(client, (row) => row.id === result.transaction.id ? result.transaction : row);
       refresh();
       if (confirmImport) {
         void client.invalidateQueries({ queryKey: ["import"] });
@@ -292,13 +304,13 @@ function EditorForm({ detail, accounts, categories, account, timezone, onDone }:
       </p>}
       <Field data-invalid={Boolean(errors.date)}>
         <FieldLabel htmlFor="editor-date">{t("date")}</FieldLabel>
-        <Input id="editor-date" type="date" className={cn(inputClass, "font-mono")} aria-invalid={Boolean(errors.date)} aria-describedby={describe("editor-date", errors.date)}
+        <Input id="editor-date" type="date" className={cn(inputClass, "tabular-nums")} aria-invalid={Boolean(errors.date)} aria-describedby={describe("editor-date", errors.date)}
           {...form.register("date", { required: t("enterDate") })} />
         {errors.date && <FieldError id="editor-date-error">{errors.date.message}</FieldError>}
       </Field>
       <Field data-invalid={Boolean(errors.amount)}>
         <FieldLabel htmlFor="editor-amount">{t("amountIn", { currency })}</FieldLabel>
-        <Input id="editor-amount" inputMode="decimal" className={cn(inputClass, "font-mono")} autoComplete="off" placeholder={t("amountPlaceholder")} aria-invalid={Boolean(errors.amount)}
+        <Input id="editor-amount" inputMode="decimal" className={cn(inputClass, "tabular-nums")} autoComplete="off" placeholder={t("amountPlaceholder")} aria-invalid={Boolean(errors.amount)}
           readOnly={converted} aria-describedby={describe("editor-amount", errors.amount, converted)}
           {...form.register("amount", { required: t("enterAmount"), pattern: { value: amountPattern, message: t("amountFormat") } })} />
         {converted && <FieldDescription id="editor-amount-description">{t("convertedHint")}</FieldDescription>}
@@ -350,7 +362,7 @@ function EditorForm({ detail, accounts, categories, account, timezone, onDone }:
               </Field>
               <Field data-invalid={Boolean(fieldErrors?.amount)}>
                 <FieldLabel htmlFor={`split-${index}-amount`} className="sr-only">{t("partAmount", { number: index + 1 })}</FieldLabel>
-                <Input id={`split-${index}-amount`} inputMode="decimal" className={cn(inputClass, "font-mono")} autoComplete="off" placeholder={t("amountPlaceholder")} aria-invalid={Boolean(fieldErrors?.amount)}
+                <Input id={`split-${index}-amount`} inputMode="decimal" className={cn(inputClass, "tabular-nums")} autoComplete="off" placeholder={t("amountPlaceholder")} aria-invalid={Boolean(fieldErrors?.amount)}
                   {...form.register(`splits.${index}.amount`, { required: t("enterAmount"), pattern: { value: amountPattern, message: t("amountFormat") } })} />
                 {fieldErrors?.amount && <FieldError>{fieldErrors.amount.message}</FieldError>}
               </Field>
@@ -425,6 +437,10 @@ export function TransactionEditor({ target, onClose, accounts, categories, accou
   // Radix returns focus only to a dialog trigger. The editor opens from
   // shortcuts and row buttons too, so it returns focus to whatever opened it.
   const opener = useRef<HTMLElement | null>(null);
+  // A half-entered form survives a stray click or Escape; the close button
+  // stays an explicit way out.
+  const [dirty, setDirty] = useState(false);
+  const keepDirty = (event: Event) => { if (dirty) event.preventDefault(); };
   const id = shown?.mode === "edit" ? shown.id : undefined;
   const detail = useQuery({
     queryKey: ["transaction", id],
@@ -434,13 +450,14 @@ export function TransactionEditor({ target, onClose, accounts, categories, accou
   });
   return <Dialog open={target !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
     <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl"
+      onInteractOutside={keepDirty} onEscapeKeyDown={keepDirty}
       onOpenAutoFocus={() => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
       onCloseAutoFocus={(event) => {
         if (!opener.current?.isConnected) return;
         event.preventDefault();
         opener.current.focus({ focusVisible: true });
       }}>
-      <DialogHeader className="gap-1.5 border-b pb-3 -mx-4 px-4">
+      <DialogHeader className="gap-1.5 pb-1">
         <p className={legendClass}>{id === undefined ? t("newEntry") : t("transaction", { id })}</p>
         <DialogTitle>{id === undefined ? t("recordTitle") : t("editTitle")}</DialogTitle>
         <DialogDescription className="text-xs">
@@ -450,13 +467,13 @@ export function TransactionEditor({ target, onClose, accounts, categories, accou
           {detail.data.reviewStatus === "source_conflict" ? t("sourceConflict") : t("needsReview")}
         </Badge>}
       </DialogHeader>
-      {id === undefined ? <EditorForm accounts={accounts} categories={categories} account={account} timezone={timezone} onDone={onDone} /> :
+      {id === undefined ? <EditorForm accounts={accounts} categories={categories} account={account} timezone={timezone} onDone={onDone} onDirty={setDirty} /> :
         detail.isPending ? <div role="status" aria-label={t("loading")} className="grid gap-3 sm:grid-cols-2">
           {Array.from({ length: 6 }, (_, index) => <Skeleton key={index} className="h-12" />)}
         </div> :
         detail.isError ? <p role="alert" className="text-[0.8125rem] text-destructive">{detail.error.message}</p> :
         <EditorForm key={`${detail.data.id}-${detail.data.revision}`} detail={detail.data} accounts={accounts} categories={categories}
-          timezone={timezone} onDone={onDone} />}
+          timezone={timezone} onDone={onDone} onDirty={setDirty} />}
     </DialogContent>
   </Dialog>;
 }

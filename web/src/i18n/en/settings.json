@@ -61,7 +61,6 @@
     "filterButton": "Filter",
     "caption": "Application runtime status",
     "noMatches": "No matching components.",
-    "checksAgain": "checks again",
     "checking": "Checking",
     "check": "Check connection"
   },
@@ -73,6 +72,9 @@
     "intro": "Each user has a separate, encrypted ledger and their own Trading 212 key. TypeSafe and Resend are shared.",
     "email": "Email",
     "created": "Added",
+    "lastSeen": "Last active",
+    "lastLogin": "Signed in {date}",
+    "never": "Never",
     "you": "Owner",
     "pending": "Temporary password",
     "active": "Active",

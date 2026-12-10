@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useDeferredValue, useState } from "react";
+import { useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { tableFeatures, useTable, type ColumnDef } from "@tanstack/react-table";
 import { useForm } from "react-hook-form";
@@ -14,6 +14,7 @@ import {
 import { formatNumber } from "@/lib/format";
 import { showServerErrors } from "@/lib/forms";
 import { cn } from "@/lib/utils";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { cellClass, footerClass, headClass, PanelHeader } from "@/components/panel";
 import { SelectCombobox } from "@/components/select-combobox";
 import { nextSort, SortHead, useSort, type Sort } from "@/components/sortable";
@@ -80,7 +81,7 @@ function CreateEntity({ kind }: { kind: EntityKind }) {
 function MergeTarget({ kind, entity, value, onChange }: { kind: EntityKind; entity: Entity; value: string; onChange: (value: string) => void }) {
   const t = useTranslations("catalog");
   const [search, setSearch] = useState("");
-  const deferred = useDeferredValue(search.trim());
+  const deferred = useDebouncedValue(search.trim());
   const categories = useQuery({ queryKey: ["categories"], queryFn: listCategories, enabled: kind === "categories" });
   const payees = useQuery({
     queryKey: ["payees", { q: deferred, pageSize: 50 }],
@@ -186,7 +187,7 @@ function entityColumns(t: T, kind: EntityKind, change: (entity: Entity) => void)
     }] : []),
     {
       accessorKey: "transactionCount", header: t("columns.rows"),
-      cell: ({ row }) => <Link className="font-mono text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+      cell: ({ row }) => <Link className="tabular-nums text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
         href={`/transactions/?${kind === "payees" ? "payee" : "category"}=${row.original.id}`}>
         {formatNumber(row.original.transactionCount)}<span className="sr-only"> {t("columns.transactions", { count: row.original.transactionCount })}</span>
       </Link>,
@@ -220,7 +221,7 @@ function EntityTable({ kind, rows, caption, change, sort, onSort }: {
 }
 
 function Loading({ label }: { label: string }) {
-  return <div role="status" aria-label={label} className="flex flex-col gap-2 p-3.5">
+  return <div role="status" aria-label={label} className="flex flex-col gap-2 p-4">
     {Array.from({ length: 6 }, (_, index) => <Skeleton key={index} className="h-6" />)}
   </div>;
 }
@@ -230,6 +231,7 @@ function RuleRow({ rule, categories }: { rule: Rule; categories: Entity[] }) {
   const refresh = useRefresh();
   const update = useMutation({ mutationFn: (input: { categoryId: number; enabled: boolean }) => updateRule(rule.id, input), onSuccess: refresh });
   const remove = useMutation({ mutationFn: () => deleteRule(rule.id), onSuccess: refresh });
+  const [confirmDelete, setConfirmDelete] = useState(false);
   return <TableRow className="hover:bg-muted/40">
     <TableCell className={cn(cellClass, "font-medium whitespace-normal")}>{rule.payeeName}</TableCell>
     <TableCell className={cellClass}>
@@ -242,11 +244,15 @@ function RuleRow({ rule, categories }: { rule: Rule; categories: Entity[] }) {
       <div className="flex items-center gap-2">
         <Checkbox id={`rule-${rule.id}-enabled`} checked={rule.enabled} disabled={update.isPending}
           onCheckedChange={(value) => update.mutate({ categoryId: rule.categoryId, enabled: value === true })} />
-        <label htmlFor={`rule-${rule.id}-enabled`} className={cn("font-mono text-xs", rule.enabled ? "text-foreground" : "text-faint")}>{rule.enabled ? t("on") : t("off")}</label>
+        <label htmlFor={`rule-${rule.id}-enabled`} className={cn("tabular-nums text-xs", rule.enabled ? "text-foreground" : "text-faint")}>{rule.enabled ? t("on") : t("off")}</label>
       </div>
     </TableCell>
     <TableCell className={cn(cellClass, "w-px text-right")}>
-      <Button size="xs" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate()}>{t("delete")}<span className="sr-only">{t("deleteFor", { payee: rule.payeeName })}</span></Button>
+      {confirmDelete ? <span className="flex items-center justify-end gap-2 text-xs whitespace-nowrap">
+        {t("confirmDelete")}
+        <Button size="xs" variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate()}>{t("delete")}<span className="sr-only">{t("deleteFor", { payee: rule.payeeName })}</span></Button>
+        <Button size="xs" variant="ghost" autoFocus onClick={() => setConfirmDelete(false)}>{t("keep")}</Button>
+      </span> : <Button size="xs" variant="ghost" className="text-destructive" onClick={() => setConfirmDelete(true)}>{t("delete")}<span className="sr-only">{t("deleteFor", { payee: rule.payeeName })}</span></Button>}
       {(update.isError || remove.isError) && <p role="alert" className="text-xs text-destructive">{(update.error ?? remove.error)?.message}</p>}
     </TableCell>
   </TableRow>;
@@ -275,7 +281,7 @@ function Rules({ categories }: { categories: Entity[] }) {
   const { errors } = form.formState;
   return <Card size="sm" className="gap-0 py-0">
     <PanelHeader id="rules-heading" title={t("title")} count={rules.data?.length} />
-    <form noValidate aria-labelledby="rules-heading" className="flex flex-wrap items-start gap-2 border-b px-3.5 py-2.5"
+    <form noValidate aria-labelledby="rules-heading" className="flex flex-wrap items-start gap-2 px-4 pt-1 pb-3"
       onSubmit={form.handleSubmit((values) => { setStatus(""); create.mutate({ payee: values.payee, category: values.category }); })}>
       <Field data-invalid={Boolean(errors.payee)} className="w-full gap-1 sm:w-44">
         <FieldLabel htmlFor="rule-payee" className="sr-only">{t("payee")}</FieldLabel>
@@ -294,8 +300,8 @@ function Rules({ categories }: { categories: Entity[] }) {
       <p aria-live="polite" className="basis-full text-xs text-muted-foreground empty:hidden">{status}</p>
     </form>
     {rules.isPending ? <Loading label={t("loading")} /> :
-      rules.isError ? <p role="alert" className="px-3.5 py-3 text-sm text-destructive">{rules.error.message}</p> :
-      rules.data.length === 0 ? <p className="px-3.5 py-6 text-center text-xs text-muted-foreground">{t("empty")}</p> :
+      rules.isError ? <p role="alert" className="px-4 py-3 text-sm text-destructive">{rules.error.message}</p> :
+      rules.data.length === 0 ? <p className="px-4 py-6 text-center text-xs text-muted-foreground">{t("empty")}</p> :
       <Table>
         <TableCaption className="sr-only">{t("caption")}</TableCaption>
         <TableHeader><TableRow className="hover:bg-transparent">
@@ -326,7 +332,7 @@ export function Categories() {
   return <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
     <Card size="sm" className="gap-0 py-0">
       <PanelHeader title={t("title")} count={categories.data.length} />
-      <div className="border-b px-3.5 py-2.5"><CreateEntity kind="categories" /></div>
+      <div className="px-4 pt-1 pb-3"><CreateEntity kind="categories" /></div>
       <EntityTable kind="categories" rows={sorted.rows} change={setChanging} sort={sorted.sort} onSort={sorted.toggle}
         caption={t("caption")} />
       <CardFooter className={footerClass}>
@@ -344,7 +350,7 @@ export function Payees() {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState<Sort<PayeeSort>>({ key: "name", desc: false });
-  const deferred = useDeferredValue(search.trim());
+  const deferred = useDebouncedValue(search.trim());
   const pageSize = 50;
   const query = { q: deferred, page, pageSize, sort: sort.key, dir: sort.desc ? "desc" as const : "asc" as const };
   const payees = useQuery({
@@ -355,10 +361,12 @@ export function Payees() {
   const [changing, setChanging] = useState<Entity | null>(null);
   const pages = payees.data ? Math.max(1, Math.ceil(payees.data.total / pageSize)) : 1;
   const total = payees.data?.total ?? 0;
+  // A merge or delete can empty the last page, so step back to the new last one.
+  if (payees.data && !payees.isPlaceholderData && payees.data.payees.length === 0 && total > 0 && page > pages) setPage(pages);
   const first = total === 0 ? 0 : (page - 1) * pageSize + 1;
   return <Card size="sm" className="gap-0 py-0">
     <PanelHeader title={t("title")} count={payees.data ? formatNumber(total) : undefined} />
-    <div className="flex flex-wrap items-start justify-between gap-2 border-b px-3.5 py-2.5">
+    <div className="flex flex-wrap items-start justify-between gap-2 px-4 pt-1 pb-3">
       <Field className="w-full gap-1 sm:w-64">
         <FieldLabel htmlFor="payee-search" className="sr-only">{t("search")}</FieldLabel>
         <InputGroup className="h-7">
@@ -371,19 +379,19 @@ export function Payees() {
     </div>
     <div aria-busy={payees.isPlaceholderData} className={cn("transition-opacity", payees.isPlaceholderData && "opacity-60")}>
       {payees.isPending ? <Loading label={t("loading")} /> :
-        payees.isError ? <p role="alert" className="px-3.5 py-3 text-sm text-destructive">{payees.error.message}</p> :
-        total === 0 ? <p className="px-3.5 py-10 text-center text-xs text-muted-foreground">{deferred ? t("noMatch") : t("none")}</p> :
+        payees.isError ? <p role="alert" className="px-4 py-3 text-sm text-destructive">{payees.error.message}</p> :
+        total === 0 ? <p className="px-4 py-10 text-center text-xs text-muted-foreground">{deferred ? t("noMatch") : t("none")}</p> :
         <EntityTable kind="payees" rows={payees.data.payees} change={setChanging} sort={sort}
           onSort={(key) => { setSort(nextSort(sort, key, key === "transactionCount")); setPage(1); }}
           caption={t("caption", { count: total })} />}
     </div>
-    <CardFooter className="flex-wrap justify-between gap-3 border-t bg-transparent px-3.5 py-2 text-xs text-faint">
+    <CardFooter className="flex-wrap justify-between gap-3 border-t bg-transparent px-4 py-2 text-xs text-faint">
       <span>
-        {total > 0 && <span className="mr-3 font-mono">{t("range", { first: formatNumber(first), last: formatNumber(Math.min(page * pageSize, total)), total: formatNumber(total) })}</span>}
+        {total > 0 && <span className="mr-3 tabular-nums">{t("range", { first: formatNumber(first), last: formatNumber(Math.min(page * pageSize, total)), total: formatNumber(total) })}</span>}
         {t.rich("rulesHint", { link: (chunks) => <Link href="/categories/" className="underline underline-offset-4 hover:text-foreground">{chunks}</Link> })}
       </span>
       {pages > 1 && <nav aria-label={t("pages")} className="flex items-center gap-3">
-        <span className="font-mono">{page}/{pages}</span>
+        <span className="tabular-nums">{page}/{pages}</span>
         <ButtonGroup>
           <Button size="icon-sm" variant="outline" aria-label={common("pagination.previous")} disabled={page <= 1} onClick={() => setPage(page - 1)}>
             <ChevronLeft aria-hidden="true" />

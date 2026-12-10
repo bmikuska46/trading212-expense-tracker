@@ -23,6 +23,8 @@ const userEntrySchema = z.object({
   owner: z.boolean(),
   mustChangePassword: z.boolean(),
   createdAt: z.string(),
+  lastLoginAt: z.string().nullable(),
+  lastSeenAt: z.string().nullable(),
 });
 
 const signInSchema = z.object({
@@ -838,7 +840,7 @@ export function safeNext(value: string | null): string {
 
 // Queries that read the ledger. Anything that writes transactions reloads
 // them all, so totals, balances and the dashboard never disagree.
-export const ledgerQueries = ["transactions", "transaction", "statistics", "dashboard", "accounts", "categories", "payees"] as const;
+export const ledgerQueries = ["transactions", "transaction", "statistics", "dashboard", "accounts", "categories", "payees", "subscriptions"] as const;
 
 export const listChats = ({ signal }: Options) => request(chatListSchema, "GET", "/api/chats", undefined, signal);
 export const getChat = (id: number, { signal }: Options) => request(chatDetailSchema, "GET", `/api/chats/${id}`, undefined, signal);

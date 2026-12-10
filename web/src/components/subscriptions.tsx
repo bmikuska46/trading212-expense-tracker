@@ -54,11 +54,11 @@ function Payee({ item }: { item: Item }) {
 }
 
 function Kpi({ label, value, detail }: { label: string; value: string; detail: string }) {
-  return <Card size="sm" className="px-3.5 py-3 md:px-4 md:py-3.5">
+  return <Card size="sm" className="px-4 py-3 md:px-4 md:py-3.5">
     <dl className="flex flex-col gap-1">
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="font-mono text-[1.1875rem] leading-tight font-medium tracking-tight whitespace-nowrap md:text-2xl">{value}</dd>
-      <dd className="truncate font-mono text-[0.6875rem] text-faint md:text-xs">{detail}</dd>
+      <dd className="tabular-nums text-[1.1875rem] leading-tight font-medium tracking-tight whitespace-nowrap md:text-2xl">{value}</dd>
+      <dd className="truncate tabular-nums text-[0.6875rem] text-faint md:text-xs">{detail}</dd>
     </dl>
   </Card>;
 }
@@ -80,7 +80,7 @@ function Active({ items, today }: { items: Item[]; today: string }) {
   return <Card size="sm" className="gap-0 py-0">
     <PanelHeader id="active-subscriptions" title={t("title")} count={items.length} />
     {items.length === 0
-      ? <p className="p-3.5 text-sm text-muted-foreground">{t("none")}</p>
+      ? <p className="p-4 text-sm text-muted-foreground">{t("none")}</p>
       : <div className="overflow-x-auto">
         <Table aria-labelledby="active-subscriptions">
           <TableCaption className="sr-only">{t("caption")}</TableCaption>
@@ -103,12 +103,12 @@ function Active({ items, today }: { items: Item[]; today: string }) {
             </TableCell>
             <TableCell className={cn(cellClass, optional, "text-muted-foreground")}>{item.categoryName}</TableCell>
             <TableCell className={cn(cellClass, optional, "text-muted-foreground")}>{item.account.name}</TableCell>
-            <TableCell className={cn(cellClass, "font-mono text-[0.8125rem]")}><Due item={item} today={today} /></TableCell>
-            <TableCell className={cn(cellClass, optional, "text-right font-mono text-[0.8125rem]")}
+            <TableCell className={cn(cellClass, "tabular-nums text-[0.8125rem]")}><Due item={item} today={today} /></TableCell>
+            <TableCell className={cn(cellClass, optional, "text-right tabular-nums text-[0.8125rem]")}
               title={t("since", { date: fullFormat.format(parse(item.since)), amount: formatEURCents(item.paidEurCents) })}>
               {item.months}
             </TableCell>
-            <TableCell className={cn(cellClass, "text-right font-mono text-[0.8125rem]")}><Price item={item} /></TableCell>
+            <TableCell className={cn(cellClass, "text-right tabular-nums text-[0.8125rem]")}><Price item={item} /></TableCell>
           </TableRow>)}</TableBody>
         </Table>
       </div>}
@@ -148,9 +148,9 @@ function Ended({ items }: { items: Item[] }) {
         <TableBody>{rows.map((item) => <TableRow key={`${item.payeeId}-${item.currency}-${item.amount}`} className="text-muted-foreground">
           <TableCell className={cn(cellClass, "max-w-56")}><Payee item={item} /></TableCell>
           <TableCell className={cn(cellClass, optional)}>{t("months", { count: item.months })}</TableCell>
-          <TableCell className={cn(cellClass, "font-mono text-[0.8125rem]")}><DateText date={item.lastPaid} withYear /></TableCell>
-          <TableCell className={cn(cellClass, optional, "text-right font-mono text-[0.8125rem]")}>{formatEURCents(item.paidEurCents)}</TableCell>
-          <TableCell className={cn(cellClass, "text-right font-mono text-[0.8125rem]")}><Price item={item} /></TableCell>
+          <TableCell className={cn(cellClass, "tabular-nums text-[0.8125rem]")}><DateText date={item.lastPaid} withYear /></TableCell>
+          <TableCell className={cn(cellClass, optional, "text-right tabular-nums text-[0.8125rem]")}>{formatEURCents(item.paidEurCents)}</TableCell>
+          <TableCell className={cn(cellClass, "text-right tabular-nums text-[0.8125rem]")}><Price item={item} /></TableCell>
         </TableRow>)}</TableBody>
       </Table>
     </div>
@@ -175,7 +175,7 @@ export function Subscriptions() {
     <Button variant="outline" size="sm" onClick={() => void subscriptions.refetch()}>{t("tryAgain")}</Button>
   </Card>;
   const data = subscriptions.data;
-  if (data.subscriptions.length === 0) return <Empty className="border">
+  if (data.subscriptions.length === 0) return <Empty className="rounded-2xl bg-card shadow-(--surface-shadow)">
     <EmptyHeader>
       <EmptyTitle>{t("empty.title")}</EmptyTitle>
       <EmptyDescription>

@@ -1,7 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
-import { GeistMono } from "geist/font/mono";
-import { GeistSans } from "geist/font/sans";
 import { AppShell } from "@/components/app-shell";
 import { Providers } from "@/components/providers";
 import { appDescription, appTitle } from "@/i18n/metadata";
@@ -27,11 +25,11 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     // The inline script adds the dark class before the first paint, so React
     // finds a class it did not render. The provider updates lang when the
     // owner picks another language.
-    <html lang="sk" className={`${GeistSans.variable} ${GeistMono.variable}`} suppressHydrationWarning>
+    <html lang="sk" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body className="min-h-svh text-sm antialiased">
+      <body className="min-h-svh text-[0.9375rem] antialiased">
         <Providers><AppShell>{children}</AppShell></Providers>
       </body>
     </html>

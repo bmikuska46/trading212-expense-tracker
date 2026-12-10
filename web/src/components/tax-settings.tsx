@@ -38,7 +38,7 @@ function TaxForm({ saved }: { saved: TaxSettings }) {
       const id = `settings-tax-${name}`;
       return <Field key={name} data-invalid={Boolean(error)}>
         <FieldLabel htmlFor={id}>{t("label", { kind: kind(name) })}</FieldLabel>
-        <Input id={id} type="number" inputMode="numeric" min={0} max={100} step={1} className="h-7 font-mono"
+        <Input id={id} type="number" inputMode="numeric" min={0} max={100} step={1} className="h-7 tabular-nums"
           aria-invalid={Boolean(error)} aria-describedby={error ? `${id}-error` : undefined}
           {...form.register(name, { valueAsNumber: true })} />
         {error && <FieldError id={`${id}-error`}>{error.message}</FieldError>}
@@ -61,7 +61,7 @@ export function TaxSettings() {
   const query = useQuery({ queryKey: ["tax-settings"], queryFn: getTaxSettings });
   return <Card size="sm" className="gap-0 py-0">
     <PanelHeader id="tax-heading" title={t("title")} />
-    <CardContent className="flex flex-col gap-3 px-3.5 py-3">
+    <CardContent className="flex flex-col gap-3 px-4 py-3">
       {query.isPending ? <div role="status" aria-label={t("loading")} className="flex flex-col gap-2">
         {kinds.map((name) => <Skeleton key={name} className="h-7" />)}
       </div> :

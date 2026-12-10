@@ -18,11 +18,8 @@
     "changePassword": "Nové heslo"
   },
   "groups": {
-    "ledger": "Evidencia",
-    "organize": "Organizácia",
-    "investing": "Investície",
-    "assistant": "Asistent",
-    "data": "Dáta"
+    "organize": "Triedenie",
+    "data": "Správa"
   },
   "theme": {
     "label": "Motív",

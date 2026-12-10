@@ -7,12 +7,11 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { ChevronsUpDown, Keyboard, Languages, LayoutDashboard, List, LogOut, Menu, Plus, Search, Settings, ArrowDownToLine, SunMoon } from "lucide-react";
-import { getScheduledImports, listNotifications, safeNext, signOut, type Session } from "@/lib/api";
-import { dateFormat } from "@/lib/format";
+import { listNotifications, safeNext, signOut, type Session } from "@/lib/api";
 import { useSession, useSetSession } from "@/lib/session";
 import { CommandMenu } from "@/components/command-menu";
 import { LocaleMenu, LocaleOptions } from "@/components/locale";
-import { destinations, dialogOpen, KeyboardShortcuts, useModKey } from "@/components/keyboard-shortcuts";
+import { dialogOpen, KeyboardShortcuts } from "@/components/keyboard-shortcuts";
 import { navigation, navigationGroups } from "@/components/navigation";
 import { Notifications } from "@/components/notifications";
 import { ToolbarSlot } from "@/components/page-toolbar";
@@ -22,7 +21,6 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub,
   DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarInset,
   SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarProvider, useSidebar,
@@ -50,8 +48,8 @@ function redirectFor(current: string, session: Session | undefined): string | nu
 
 function Brand({ className }: { className?: string }) {
   const t = useTranslations("shell");
-  return <Link href="/" className={cn("flex items-center gap-2.5 rounded-md font-mono text-sm font-semibold tracking-tight", className)}>
-    <span aria-hidden="true" className="grid size-[18px] place-items-center rounded-[5px] bg-primary text-xs text-primary-foreground">€</span>
+  return <Link href="/" className={cn("flex items-center gap-2.5 rounded-lg text-[0.9375rem] font-semibold tracking-tight", className)}>
+    <span aria-hidden="true" className="grid size-7 place-items-center rounded-[0.5rem] bg-linear-to-b from-primary/85 to-primary text-sm text-primary-foreground shadow-sm">€</span>
     {t("brand")}
   </Link>;
 }
@@ -63,26 +61,6 @@ function useReviewCount(): number {
   return query.data?.filter((item) => item.kind === "import_review").length ?? 0;
 }
 
-const shortDate = dateFormat({ day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-
-// StatusBar runs along the bottom edge with the next scheduled import and
-// the keyboard hints.
-function StatusBar({ onShortcuts }: { onShortcuts: () => void }) {
-  const t = useTranslations("shell");
-  const mod = useModKey();
-  const schedule = useQuery({ queryKey: ["status", "scheduled-imports"], queryFn: getScheduledImports });
-  return <footer className="sticky bottom-0 z-20 hidden h-(--status-height) shrink-0 items-center gap-6 border-t bg-background px-4 font-mono text-[0.6875rem] text-faint md:flex">
-    {schedule.data?.enabled && <span className="max-xl:hidden">{t("nextImport", { date: shortDate.format(new Date(schedule.data.nextRunAt)) })}</span>}
-    <span className="ml-auto flex items-center gap-4">
-      <button type="button" onClick={onShortcuts} className="flex items-center gap-1.5 rounded-sm hover:text-foreground">
-        <Kbd>?</Kbd>{t("shortcuts")}
-      </button>
-      <span className="flex items-center gap-1.5 max-lg:hidden"><KbdGroup><Kbd>{mod}</Kbd><Kbd>K</Kbd></KbdGroup>{t("commands")}</span>
-      <span className="flex items-center gap-1.5 max-lg:hidden"><KbdGroup><Kbd>G</Kbd><Kbd>T</Kbd></KbdGroup>{t("goTo")}</span>
-    </span>
-  </footer>;
-}
-
 function AppSidebar({ current, email, reviewCount, onShortcuts, onSignOut, signingOut }: {
   current: string; email: string; reviewCount: number;
   onShortcuts: () => void; onSignOut: () => void; signingOut: boolean;
@@ -92,31 +70,28 @@ function AppSidebar({ current, email, reviewCount, onShortcuts, onSignOut, signi
   const { isMobile, setOpenMobile } = useSidebar();
   const close = () => { if (isMobile) setOpenMobile(false); };
   return <Sidebar collapsible="icon"
-    className="md:top-(--header-height)! md:bottom-(--status-height)! md:h-auto!">
-    <SidebarContent className="gap-2 pt-2">
+    className="border-r-0! md:top-(--header-height)! md:bottom-0! md:h-auto!">
+    <SidebarContent className="gap-1 px-1 pt-2">
       {isMobile && <div className="px-4 pt-3 pb-1"><Brand /></div>}
-      {navigationGroups.map((group) => <SidebarGroup key={group.title}>
-        <SidebarGroupLabel className="font-mono text-[0.625rem] tracking-[0.12em] text-faint uppercase">{app(`groups.${group.title}`)}</SidebarGroupLabel>
+      {navigationGroups.map((group) => <SidebarGroup key={group.hrefs[0]}>
+        {group.title && <SidebarGroupLabel className="text-xs font-medium text-muted-foreground">{app(`groups.${group.title}`)}</SidebarGroupLabel>}
         <SidebarGroupContent>
-          <SidebarMenu className="gap-px">
+          <SidebarMenu className="gap-0.5">
             {group.hrefs.map((href) => {
               const item = navigation.find((entry) => entry.href === href)!;
               const Icon = item.icon;
               const label = app(`pages.${item.page}`);
-              const key = destinations.find((entry) => entry.href === href)?.key;
               const active = current === href;
               const badge = href === "/imports/" && reviewCount > 0;
               return <SidebarMenuItem key={href}>
                 <SidebarMenuButton asChild isActive={active} tooltip={label}
-                  className="text-muted-foreground data-active:text-foreground data-active:shadow-[inset_2px_0_0_var(--color-mark)]">
+                  className="h-9 rounded-lg text-[0.875rem] text-foreground/80 transition-[background-color,color,transform] active:scale-[0.98] data-active:bg-card data-active:text-foreground data-active:shadow-(--surface-shadow) [&_svg]:size-[1.125rem] [&_svg]:text-muted-foreground data-active:[&_svg]:text-primary">
                   <Link href={href} aria-current={active ? "page" : undefined} onClick={close}>
                     <Icon aria-hidden="true" /><span>{label}</span>
                   </Link>
                 </SidebarMenuButton>
-                {badge ? <SidebarMenuBadge className="bg-spending font-mono text-[0.625rem] font-semibold text-background peer-data-active/menu-button:text-background">
+                {badge && <SidebarMenuBadge className="top-2! rounded-full bg-spending px-1.5 text-[0.6875rem] font-semibold tabular-nums text-white peer-data-active/menu-button:text-white">
                   {reviewCount}<span className="sr-only"> {t("importsNeedReview", { count: reviewCount })}</span>
-                </SidebarMenuBadge> : key && !isMobile && <SidebarMenuBadge aria-hidden="true" className="font-mono text-[0.625rem] tracking-[0.08em] text-faint">
-                  G {key}
                 </SidebarMenuBadge>}
               </SidebarMenuItem>;
             })}
@@ -124,16 +99,16 @@ function AppSidebar({ current, email, reviewCount, onShortcuts, onSignOut, signi
         </SidebarGroupContent>
       </SidebarGroup>)}
     </SidebarContent>
-    <SidebarFooter className="border-t">
+    <SidebarFooter className="px-3 pb-3">
       <SidebarMenu>
         <SidebarMenuItem>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <SidebarMenuButton size="lg" tooltip={email} className="text-muted-foreground data-[state=open]:bg-sidebar-accent">
-                <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-md border border-input bg-muted text-xs font-medium text-foreground uppercase">
+              <SidebarMenuButton size="lg" tooltip={email} className="rounded-xl text-muted-foreground data-[state=open]:bg-sidebar-accent">
+                <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/12 text-sm font-semibold text-primary uppercase">
                   {email.slice(0, 1)}
                 </span>
-                <span className="min-w-0 flex-1 truncate text-xs">{email}</span>
+                <span className="min-w-0 flex-1 truncate text-[0.8125rem]">{email}</span>
                 <ChevronsUpDown className="ml-auto size-4" aria-hidden="true" />
               </SidebarMenuButton>
             </DropdownMenuTrigger>
@@ -166,21 +141,18 @@ function TopBar({ onSearch, onNew, setSlot, reviewCount }: {
   onSearch: () => void; onNew: () => void; setSlot: (node: HTMLElement | null) => void; reviewCount: number;
 }) {
   const t = useTranslations("shell");
-  const mod = useModKey();
-  return <header className="sticky top-0 z-30 flex h-(--header-height) shrink-0 items-center gap-3 border-b bg-background/90 px-3 backdrop-blur md:px-0">
-    <div className="flex items-center md:w-(--sidebar-width) md:px-4"><Brand /></div>
+  return <header className="sticky top-0 z-30 flex h-(--header-height) shrink-0 items-center gap-3 bg-background/75 px-4 backdrop-blur-xl backdrop-saturate-150 md:px-0 supports-[not(backdrop-filter:blur(1px))]:bg-background">
+    <div className="flex items-center md:w-(--sidebar-width) md:px-5"><Brand /></div>
     <button type="button" onClick={onSearch} aria-keyshortcuts="Meta+K Control+K"
-      className="hidden h-8 max-w-xl flex-1 items-center gap-2.5 rounded-lg border border-input bg-card px-2.5 text-left text-sm text-faint transition-colors hover:border-muted-foreground/40 hover:text-muted-foreground md:flex">
+      className="hidden h-9 max-w-sm flex-1 items-center gap-2 rounded-full bg-secondary px-3.5 text-left text-sm text-muted-foreground transition-[background-color,transform] duration-150 hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_6%)] active:scale-[0.98] md:flex">
       <Search className="size-4 shrink-0" aria-hidden="true" />
       <span className="flex-1 truncate">{t("search")}</span>
-      <KbdGroup><Kbd>{mod}</Kbd><Kbd>K</Kbd></KbdGroup>
     </button>
-    <div className="ml-auto flex items-center gap-2 md:pr-4">
+    <div className="ml-auto flex items-center gap-2 md:pr-6">
       <div ref={setSlot} className="hidden items-center gap-2 md:flex" />
       <ThemeMenu />
       <Button onClick={onNew} aria-keyshortcuts="N" className="hidden md:inline-flex">
         <Plus data-icon="inline-start" aria-hidden="true" />{t("new")}
-        <Kbd className="border-primary-foreground/20 bg-primary-foreground/10 text-primary-foreground">N</Kbd>
       </Button>
       <Button variant="outline" size="icon" className="md:hidden" onClick={onSearch} aria-label={t("searchAndCommands")}>
         <Search aria-hidden="true" />
@@ -188,7 +160,7 @@ function TopBar({ onSearch, onNew, setSlot, reviewCount }: {
       <Button variant="outline" size="icon" className="relative md:hidden" asChild>
         <Link href="/imports/" aria-label={t("importsWaiting", { count: reviewCount })}>
           <ArrowDownToLine aria-hidden="true" />
-          {reviewCount > 0 && <span aria-hidden="true" className="absolute top-1 right-1 size-2 rounded-full bg-spending ring-2 ring-background" />}
+          {reviewCount > 0 && <span aria-hidden="true" className="absolute top-1.5 right-1.5 size-2 rounded-full bg-spending ring-2 ring-secondary" />}
         </Link>
       </Button>
     </div>
@@ -201,21 +173,21 @@ function MobileNav({ current, onNew, reviewCount }: { current: string; onNew: ()
   const t = useTranslations("shell");
   const app = useTranslations("app");
   const { setOpenMobile } = useSidebar();
-  const tab = "flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-[0.6875rem] text-faint aria-[current=page]:text-foreground [&_svg]:size-5 aria-[current=page]:[&_svg]:text-mark";
+  const tab = "flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-[0.6875rem] font-medium text-muted-foreground transition-transform duration-150 active:scale-95 aria-[current=page]:text-primary [&_svg]:size-[1.375rem]";
   const tabs = [
     { href: "/", label: app("pages.overview"), icon: LayoutDashboard },
-    { href: "/transactions/", label: t("register"), icon: List },
+    { href: "/transactions/", label: app("pages.transactions"), icon: List },
   ];
-  return <nav aria-label={t("quickNavigation")} className="fixed inset-x-2.5 bottom-[calc(0.625rem+env(safe-area-inset-bottom))] z-30 grid grid-cols-5 rounded-2xl border border-input bg-popover/95 p-1.5 backdrop-blur-md md:hidden">
+  return <nav aria-label={t("quickNavigation")} className="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-30 grid grid-cols-5 rounded-[1.375rem] border border-border/60 bg-card/80 p-1.5 shadow-[0_8px_32px_rgb(0_0_0/0.12)] backdrop-blur-xl backdrop-saturate-150 md:hidden">
     {tabs.map(({ href, label, icon: Icon }) => <Link key={href} href={href} aria-current={current === href ? "page" : undefined} className={tab}>
       <Icon aria-hidden="true" />{label}
     </Link>)}
-    <button type="button" onClick={onNew} aria-label={t("recordActivity")} className="mx-2 my-0.5 grid place-items-center rounded-xl bg-primary text-primary-foreground [&_svg]:size-6">
+    <button type="button" onClick={onNew} aria-label={t("recordActivity")} className="mx-auto grid size-12 place-items-center self-center rounded-full bg-primary text-primary-foreground shadow-sm transition-transform duration-150 active:scale-90 [&_svg]:size-6">
       <Plus aria-hidden="true" />
     </button>
     <Link href="/imports/" aria-current={current === "/imports/" ? "page" : undefined} className={cn(tab, "relative")}>
       <ArrowDownToLine aria-hidden="true" />{app("pages.imports")}
-      {reviewCount > 0 && <span className="absolute top-1 right-[calc(50%-1.1rem)] rounded-sm bg-spending px-1 font-mono text-[0.625rem] leading-4 font-semibold text-background">
+      {reviewCount > 0 && <span className="absolute top-0.5 right-[calc(50%-1.25rem)] rounded-full bg-spending px-1.5 text-[0.625rem] leading-4 font-semibold tabular-nums text-white">
         {reviewCount}<span className="sr-only"> {t("waitingForReview")}</span>
       </span>}
     </Link>
@@ -263,7 +235,7 @@ function Workspace({ current, email, children }: { current: string; email: strin
         onShortcuts={() => setShortcutsOpen(true)} onSignOut={() => leave.mutate()} signingOut={leave.isPending} />
       <SidebarInset id="main" tabIndex={-1} className="min-w-0 outline-none">
         <ToolbarSlot value={slot}>
-          <div className="mx-auto flex w-full max-w-[92rem] flex-col gap-4 px-3.5 pt-3 pb-28 md:px-5 md:pt-5 md:pb-8">
+          <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 pt-3 pb-32 md:px-8 md:pt-6 md:pb-12">
             {leave.isError && <p role="alert" className="text-sm text-destructive">{leave.error.message}</p>}
             <p aria-live="polite" role={notice.error ? "alert" : undefined}
               className={cn("text-sm empty:hidden", notice.error ? "text-destructive" : "text-muted-foreground")}>{notice.text}</p>
@@ -273,7 +245,6 @@ function Workspace({ current, email, children }: { current: string; email: strin
         </ToolbarSlot>
       </SidebarInset>
     </div>
-    <StatusBar onShortcuts={() => setShortcutsOpen(true)} />
     <MobileNav current={current} onNew={create} reviewCount={reviewCount} />
     <CommandMenu open={commandOpen} onOpenChange={setCommandOpen} onNew={create}
       onShortcuts={() => setShortcutsOpen(true)} onSignOut={() => leave.mutate()} />
@@ -301,12 +272,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
   if (!session.data || target) {
     return <main id="main" className="flex min-h-svh items-center justify-center" aria-busy="true">
-      <p className="font-mono text-xs text-muted-foreground" role="status">{t("loadingWorkspace")}</p>
+      <p className="text-sm text-muted-foreground" role="status">{t("loadingWorkspace")}</p>
     </main>;
   }
   if (bareRoutes.has(current)) {
     return <div className="flex min-h-svh flex-col">
-      <header className="flex h-(--header-height) items-center justify-between border-b px-4 md:px-6">
+      <header className="flex h-(--header-height) items-center justify-between px-4 md:px-6">
         <Brand className="w-fit" /><span className="flex items-center gap-2"><LocaleMenu /><ThemeMenu /></span>
       </header>
       <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-6 px-4 py-10 outline-none md:py-16">{children}</main>

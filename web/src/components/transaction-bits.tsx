@@ -8,8 +8,11 @@ import { cn } from "@/lib/utils";
 // in the register, without pulling the register table into the dashboard.
 
 const dayMonth = dateFormat({ month: "short", day: "2-digit", timeZone: "UTC" });
+const dayMonthYear = dateFormat({ month: "short", day: "2-digit", year: "numeric", timeZone: "UTC" });
 
-export const shortDate = (date: string) => dayMonth.format(new Date(`${date}T00:00:00Z`));
+// shortDate names the year only when it is not the current one.
+export const shortDate = (date: string) =>
+  (date.startsWith(String(new Date().getFullYear())) ? dayMonth : dayMonthYear).format(new Date(`${date}T00:00:00Z`));
 
 export type TransactionsT = ReturnType<typeof useTranslations<"transactions">>;
 
@@ -33,21 +36,25 @@ export function categoryText(t: TransactionsT, row: Transaction): string {
   return row.splitCount > 0 ? t("bits.split", { count: row.splitCount }) : row.categoryName;
 }
 
-// CategoryChip outlines the category. Transfers have none because the totals
-// leave them out, and a dashed outline marks rows that still need one.
+// CategoryChip names the category on a soft pill. Transfers have none because
+// the totals leave them out, and a dashed outline marks rows that still need one.
 export function CategoryChip({ row }: { row: Transaction }) {
   const t = useTranslations("transactions");
   if (row.kind === "transfer") return <span className="text-xs text-faint">{t("bits.notCounted")}</span>;
+  return <span className={categoryChipClass(row)}>{categoryText(t, row)}</span>;
+}
+
+export function categoryChipClass(row: Transaction): string {
   const missing = row.splitCount === 0 && row.categoryName === "Uncategorized";
-  return <span className={cn("rounded-[5px] border border-input px-1.5 py-px text-xs whitespace-nowrap",
-    missing ? "border-dashed text-faint" : "text-muted-foreground")}>{categoryText(t, row)}</span>;
+  return cn("rounded-full border px-2 py-px text-xs whitespace-nowrap",
+    missing ? "border-dashed border-input text-faint" : "border-transparent bg-muted text-muted-foreground");
 }
 
 // Amount shows the signed source amount. Money coming in is blue, transfers
 // are muted because the totals leave them out, and foreign amounts show the
 // EUR value the totals use beneath them.
 export function Amount({ row, className }: { row: Transaction; className?: string }) {
-  return <span className={cn("block text-right font-mono font-medium whitespace-nowrap", className)}>
+  return <span className={cn("block text-right tabular-nums font-medium whitespace-nowrap", className)}>
     <span className={cn(row.kind === "transfer" ? "text-muted-foreground" : row.eurCents > 0 && "text-income-text")}>
       {formatMoney(row.amount, row.currency, { signed: true })}
     </span>

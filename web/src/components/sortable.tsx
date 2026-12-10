@@ -16,11 +16,11 @@ const collator = localeCollator({ numeric: true, sensitivity: "base" });
 // head, which carries aria-sort.
 export function SortButton({ direction, onClick, children }: { direction: Direction; onClick?: (event: MouseEvent) => void; children: ReactNode }) {
   return <button type="button" onClick={onClick}
-    className={cn("inline-flex items-center gap-1 rounded-sm uppercase outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
+    className={cn("group/sort inline-flex items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
       direction && "text-muted-foreground")}>
     {children}
     {direction === "asc" ? <ArrowUp className="size-3" aria-hidden="true" /> : direction === "desc"
-      ? <ArrowDown className="size-3" aria-hidden="true" /> : <ArrowUpDown className="size-3 opacity-40" aria-hidden="true" />}
+      ? <ArrowDown className="size-3" aria-hidden="true" /> : <ArrowUpDown className="size-3 opacity-0 transition-opacity group-hover/sort:opacity-50" aria-hidden="true" />}
   </button>;
 }
 

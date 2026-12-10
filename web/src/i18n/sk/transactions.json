@@ -26,16 +26,17 @@
     "notes": "Poznámky",
     "amount": "Suma",
     "editHint": ", upraviť",
-    "importedHint": ", importované"
+    "importedHint": ", importované",
+    "changeCategory": "Kategória {category} pre {payee}, zmeniť",
+    "findCategory": "Nájsť kategóriu",
+    "noCategory": "Žiadna zodpovedajúca kategória"
   },
   "summary": {
     "heading": "Súčty pre tieto filtre",
     "income": "Príjmy",
     "spending": "Výdavky",
     "net": "Bilancia",
-    "transfers": "Prevody",
     "afterRefunds": "po vrátení {amount}",
-    "notCounted": "nezapočítavajú sa",
     "topSpending": "Najväčšie výdavky"
   },
   "filters": {
@@ -61,7 +62,11 @@
     "showAllPayees": ", zobraziť všetkých príjemcov",
     "oneImport": "Jeden import",
     "showAllImports": ", zobraziť všetky importy",
-    "clearAll": "Zrušiť všetky filtre"
+    "clearAll": "Zrušiť všetky filtre",
+    "month": "Mesiac",
+    "previousMonth": "Predchádzajúci mesiac",
+    "thisMonth": "Tento mesiac",
+    "nextMonth": "Nasledujúci mesiac"
   },
   "bulk": {
     "label": "Zmeniť vybrané transakcie",
@@ -79,7 +84,7 @@
     "delete": "Odstrániť",
     "keep": "Ponechať",
     "clear": "Zrušiť výber",
-    "help": "Zmena sa použije na všetky vybrané transakcie, alebo na žiadnu. Prázdny príjemca sa z transakcií odstráni. Importované originály zostanú zachované.",
+    "help": "Zmena sa použije na všetky vybrané transakcie, alebo na žiadnu. Importované originály zostanú zachované.",
     "deleted": "{count, plural, one {Odstránená # transakcia.} few {Odstránené # transakcie.} other {Odstránených # transakcií.}}",
     "updated": "{count, plural, one {Upravená # transakcia.} few {Upravené # transakcie.} other {Upravených # transakcií.}}"
   },
@@ -88,15 +93,15 @@
     "invalidAddress": "Adresa obsahuje neplatné nastavenia zoznamu transakcií.",
     "fixFilters": "Upravte zvýraznené filtre.",
     "clearAll": "Zrušiť všetky",
-    "emptyTitle": "Filtrom nezodpovedajú žiadne transakcie",
-    "emptyBody": "Zmeňte filtre, zaznamenajte transakciu ručne alebo <link>importujte súbor CSV</link>.",
+    "emptyTitle": "Zatiaľ žiadne transakcie",
+    "emptyBody": "Zaznamenajte transakciu ručne alebo <link>importujte súbor CSV</link>.",
     "caption": "{total, plural, one {Zobrazené {first}-{last} z # transakcie.} other {Zobrazené {first}-{last} z # transakcií.}} Ak chcete zmeniť viac transakcií naraz, vyberte ich riadky.",
     "range": "<b>{first}-{last}</b> z {total}",
-    "move": "posun",
-    "select": "výber",
-    "open": "otvoriť",
     "pages": "Strany",
-    "rows": "Riadky"
+    "rows": "Riadky",
+    "noMatchesTitle": "Žiadne zodpovedajúce transakcie",
+    "noMatchesBody": "Týmto filtrom nič nezodpovedá. Zmeňte ich alebo ich zrušte a uvidíte všetky transakcie.",
+    "clearFilters": "Zrušiť filtre"
   },
   "categorize": {
     "allDone": "Všetky transakcie už majú kategóriu.",

@@ -38,7 +38,7 @@ function OwnerStep() {
     [hasDescription && `${id}-description`, error ? `${id}-error` : ""].filter(Boolean).join(" ") || undefined;
   return <Card size="sm" className="gap-0 py-0">
     <PanelHeader id="owner-step-heading" title={t("createOwner")} />
-    <CardContent className="px-3.5 py-4">
+    <CardContent className="px-4 py-4">
       <form noValidate aria-labelledby="owner-step-heading" className={cn("flex flex-col gap-4", compactFields)}
         onSubmit={form.handleSubmit((values) => { setMessage(""); mutation.mutate(values); })}>
         {message && <Alert variant="destructive" className={alertClass}>

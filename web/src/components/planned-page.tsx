@@ -12,7 +12,7 @@ export function PlannedPage({ title, description, detail }: { title: string; des
       <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
       <p className="max-w-xl text-muted-foreground">{description}</p>
     </div>
-    <Empty className="min-h-64 border">
+    <Empty className="min-h-64 rounded-2xl bg-card shadow-(--surface-shadow)">
       <EmptyHeader>
         <EmptyTitle>{t("title")}</EmptyTitle>
         <EmptyDescription>{detail}</EmptyDescription>

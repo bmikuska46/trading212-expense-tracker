@@ -14,7 +14,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardFooter } from "@/components/ui/card";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
-import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 type RuntimeRow = { name: string; value: string };
@@ -26,7 +25,7 @@ export function RuntimeStatus() {
   const shell = useTranslations("shell");
   const columns = useMemo<ColumnDef<typeof features, RuntimeRow>[]>(() => [
     { accessorKey: "name", header: t("component"), cell: ({ row }) => <span className="text-muted-foreground">{row.original.name}</span> },
-    { accessorKey: "value", header: t("status"), cell: ({ row }) => <span className="font-mono">{row.original.value}</span> },
+    { accessorKey: "value", header: t("status"), cell: ({ row }) => <span className="tabular-nums">{row.original.value}</span> },
   ], [t]);
   const query = useQuery({ queryKey: ["runtime"], queryFn: getRuntime });
   const [filter, setFilter] = useState("");
@@ -44,14 +43,14 @@ export function RuntimeStatus() {
   return (
     <Card size="sm" className="gap-0 py-0">
       <PanelHeader id="runtime-heading" title={t("title")} action={
-        <span aria-live="polite" className="flex items-center gap-1.5 font-mono">
+        <span aria-live="polite" className="flex items-center gap-1.5 tabular-nums">
           <span aria-hidden="true" className={cn("size-1.5 rounded-full",
             state === "connected" ? "bg-mark" : state === "offline" ? "bg-destructive" : "bg-faint")} />
           {t(`states.${state}`)}
         </span>} />
-      {query.isError && <p role="alert" className="px-3.5 py-3 text-xs text-destructive">{query.error.message}</p>}
+      {query.isError && <p role="alert" className="px-4 py-3 text-xs text-destructive">{query.error.message}</p>}
       {data && !query.isError && <>
-        <form onSubmit={form.handleSubmit(({ filter }) => setFilter(filter.trim()))} className="border-b px-3.5 py-2">
+        <form onSubmit={form.handleSubmit(({ filter }) => setFilter(filter.trim()))} className="px-4 pt-1 pb-3">
           <Field data-invalid={Boolean(filterError)} className="gap-1">
             <FieldLabel htmlFor="status-filter" className="sr-only">{t("filter")}</FieldLabel>
             <InputGroup className="h-7">
@@ -78,8 +77,7 @@ export function RuntimeStatus() {
           </TableRow>}</TableBody>
         </Table>
       </>}
-      <CardFooter className={cn(footerClass, "justify-between gap-3 py-2")}>
-        <span className="flex items-center gap-1.5"><KbdGroup><Kbd>Shift</Kbd><Kbd>R</Kbd></KbdGroup>{t("checksAgain")}</span>
+      <CardFooter className={cn(footerClass, "justify-end gap-3 py-2")}>
         <Button variant="outline" size="xs" disabled={query.isFetching} onClick={() => { void query.refetch(); }}>
           <RefreshCw data-icon="inline-start" aria-hidden="true" className={cn(query.isFetching && "animate-spin")} />
           {query.isFetching ? t("checking") : t("check")}

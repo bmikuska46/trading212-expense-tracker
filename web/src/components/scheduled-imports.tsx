@@ -82,16 +82,16 @@ export function ScheduledImports() {
   const jobs = useSort(status?.jobs ?? [], jobKeys, { key: "period", desc: true });
   const head = { sort: jobs.sort, onSort: jobs.toggle };
   return <Card size="sm" className="gap-0 py-0">
-    <PanelHeader title={t("title")} action={status && <span className="flex items-center gap-1.5 font-mono text-[0.6875rem]">
+    <PanelHeader title={t("title")} action={status && <span className="flex items-center gap-1.5 tabular-nums text-[0.6875rem]">
       <span aria-hidden="true" className={cn("size-1.5 rounded-full", status.enabled ? "bg-mark" : "bg-faint")} />
       {status.enabled ? t("on") : t("off")}
     </span>} />
-    {query.isPending ? <div role="status" aria-label={t("loading")} className="p-3.5"><Skeleton className="h-6" /></div> :
-      query.isError ? <p role="alert" className="px-3.5 py-3 text-sm text-destructive">{query.error.message}</p> : status && <>
-        <p className={cn("border-b px-3.5 py-2.5 text-xs", status.enabled ? "text-muted-foreground" : "text-faint", status.jobs.length === 0 && "border-b-0")}>
+    {query.isPending ? <div role="status" aria-label={t("loading")} className="p-4"><Skeleton className="h-6" /></div> :
+      query.isError ? <p role="alert" className="px-4 py-3 text-sm text-destructive">{query.error.message}</p> : status && <>
+        <p className={cn("px-4 pb-3 text-xs", status.enabled ? "text-muted-foreground" : "text-faint")}>
           {status.enabled ? t.rich("enabled", {
             month: monthName(status.earliestPeriod), date: formatDateTime(status.nextRunAt), timezone: status.timezone,
-            time: (chunks) => <span className="font-mono text-foreground">{chunks}</span>,
+            time: (chunks) => <span className="tabular-nums text-foreground">{chunks}</span>,
           }) : t.rich("disabled", { link: (chunks) => <Link className={linkClass} href="/settings/">{chunks}</Link> })}
         </p>
         {status.jobs.length > 0 && <Table>
@@ -124,7 +124,7 @@ export function ScheduledImports() {
         </Table>}
       </>}
     <p aria-live="polite" role={message.error ? "alert" : undefined}
-      className={cn("border-t px-3.5 py-2 text-xs empty:hidden", message.error ? "text-destructive" : "text-muted-foreground")}>{message.text}</p>
+      className={cn("border-t px-4 py-2 text-xs empty:hidden", message.error ? "text-destructive" : "text-muted-foreground")}>{message.text}</p>
     <CardFooter className={footerClass}>
       {t("footer")}
     </CardFooter>

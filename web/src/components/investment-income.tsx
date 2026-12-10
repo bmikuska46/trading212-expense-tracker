@@ -58,7 +58,7 @@ function Converted({ conversion, currency }: { conversion: Conversion; currency:
 function Methods({ data }: { data: IncomeData }) {
   const t = useTranslations("investing.income");
   const right = cn(headClass, "text-right");
-  const number = cn(cellClass, "text-right font-mono text-[0.8125rem]");
+  const number = cn(cellClass, "text-right tabular-nums text-[0.8125rem]");
   const optional = "max-md:hidden";
   return <div className="overflow-x-auto">
     <Table>
@@ -99,7 +99,7 @@ function Methods({ data }: { data: IncomeData }) {
 function Items({ data }: { data: IncomeData }) {
   const t = useTranslations("investing.income");
   const right = cn(headClass, "text-right");
-  const number = cn(cellClass, "text-right font-mono text-[0.8125rem]");
+  const number = cn(cellClass, "text-right tabular-nums text-[0.8125rem]");
   const taxable = data.items.filter((item) => item.taxable);
   const informative = taxable.reduce((sum, item) => sum + (item.informativeEurCents ?? 0), 0);
   const informativeMissing = taxable.some((item) => item.informativeEurCents === null);
@@ -121,7 +121,7 @@ function Items({ data }: { data: IncomeData }) {
         const detail = [typeLabel(t, item), item.name, item.quantity && item.perShare && `${item.quantity} × ${item.perShare} ${item.currency}`].filter(Boolean).join(" · ");
         const received = item.receivedCurrency !== item.currency || item.receivedMinor !== item.amountMinor;
         return <TableRow key={item.id} className={cn(!item.taxable && "text-muted-foreground")}>
-          <TableCell className={cn(cellClass, "font-mono text-xs text-muted-foreground")}>
+          <TableCell className={cn(cellClass, "tabular-nums text-xs text-muted-foreground")}>
             <time dateTime={item.paidOn}>{dayInYear.format(Date.parse(`${item.paidOn}T00:00:00Z`))}</time>
           </TableCell>
           <TableCell className={cellClass} title={detail}>
@@ -184,7 +184,7 @@ export function InvestmentIncome() {
   const data = income.data;
   let body: ReactNode = null;
   if (income.isPending) body = <Skeleton role="status" aria-label={t("loading")} className="m-3.5 h-40" />;
-  else if (income.isError && !data) body = <div role="alert" className="flex flex-col items-start gap-3 p-3.5">
+  else if (income.isError && !data) body = <div role="alert" className="flex flex-col items-start gap-3 p-4">
     <p className="font-medium text-destructive">{income.error.message}</p>
     <Button variant="outline" size="sm" onClick={() => void income.refetch()}>{investing("tryAgain")}</Button>
   </div>;
@@ -210,7 +210,7 @@ export function InvestmentIncome() {
             <a href={`/api/investing/income.csv?year=${data.year}`} download><Download aria-hidden="true" />CSV</a>
           </Button>}
           <label htmlFor="investment-income-year" className="sr-only">{t("year")}</label>
-          <SelectCombobox id="investment-income-year" size="sm" className="w-24 font-mono" value={String(data.year)}
+          <SelectCombobox id="investment-income-year" size="sm" className="w-24 tabular-nums" value={String(data.year)}
             onChange={(value) => setYear(Number(value))} options={data.years.map((value) => ({ value: String(value), label: String(value) }))} />
         </>} />
       {body}

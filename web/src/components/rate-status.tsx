@@ -30,7 +30,7 @@ function LastAttempt({ status }: { status: RatesStatus }) {
   return <div className="flex flex-col gap-1 text-xs">
     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground">
       {attempt.stage === "startup" ? t("lastFetchStartup") : t("lastFetchScheduled")}
-      <span className="font-mono text-foreground">{when(attempt.startedAt)}</span>
+      <span className="tabular-nums text-foreground">{when(attempt.startedAt)}</span>
       <Badge variant={variant}>{outcome}</Badge>
     </p>
     {attempt.error && <p className="text-destructive">{attempt.error}</p>}
@@ -58,15 +58,15 @@ export function RateStatus() {
         aria-label={query.isFetching ? t("refreshing") : t("refresh")}>
         <RefreshCw aria-hidden="true" className={cn(query.isFetching && "animate-spin")} />
       </Button>} />
-    <CardContent className="flex flex-col gap-3 px-3.5 py-3" aria-live="polite">
+    <CardContent className="flex flex-col gap-3 px-4 py-3" aria-live="polite">
       {query.isPending ? <div role="status" aria-label={t("loading")} className="flex flex-col gap-2">
         {Array.from({ length: 6 }, (_, index) => <Skeleton key={index} className="h-4" />)}
       </div> :
         query.isError ? <p role="alert" className="text-xs text-destructive">{query.error.message}</p> : <>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-xs">
             {rows.map(([label, value, note]) => <div key={label} className="contents">
-              <dt className="font-mono text-[0.6875rem] tracking-wider text-faint uppercase">{label}</dt>
-              <dd className="min-w-0 font-mono break-all">
+              <dt className="text-xs font-medium text-faint">{label}</dt>
+              <dd className="min-w-0 tabular-nums break-all">
                 {value}
                 {note && <span className="block font-sans text-faint">{note}</span>}
               </dd>

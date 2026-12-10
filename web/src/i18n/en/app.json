@@ -18,11 +18,8 @@
     "changePassword": "Choose a password"
   },
   "groups": {
-    "ledger": "Ledger",
     "organize": "Organize",
-    "investing": "Investing",
-    "assistant": "Assistant",
-    "data": "Data"
+    "data": "Manage"
   },
   "theme": {
     "label": "Theme",

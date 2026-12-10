@@ -10,7 +10,7 @@ export const themeStorageKey = "theme";
 export const darkQuery = "(prefers-color-scheme: dark)";
 
 // Browser chrome matches the page background of each palette.
-export const themeColors = { light: "#f7f6f1", dark: "#0b0d0f" };
+export const themeColors = { light: "#f5f5f7", dark: "#000000" };
 
 // themeScript runs in <head> while the page parses, so the saved theme
 // applies before the first paint. It mirrors applyTheme in components/theme.tsx.

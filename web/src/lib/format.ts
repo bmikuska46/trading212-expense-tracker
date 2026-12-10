@@ -86,6 +86,11 @@ export function shiftMonth(month: string, by: number): string {
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
+// lastDay returns the YYYY-MM-DD last day of a YYYY-MM month.
+export function lastDay(month: string): string {
+  return new Date(Date.parse(`${shiftMonth(month, 1)}-01T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+}
+
 // currencyDigits is how many minor unit digits a currency has.
 export function currencyDigits(currency: string): number {
   try {

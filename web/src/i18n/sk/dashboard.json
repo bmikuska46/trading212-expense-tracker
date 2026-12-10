@@ -5,31 +5,24 @@
     "heading": "Súčty za {month} v EUR",
     "income": "Príjmy",
     "spending": "Výdavky",
-    "change": "<b>{change}</b> medzimesačne",
+    "change": "{change} oproti {month}",
     "nothingVersus": "minulý mesiac nič",
     "nothing": "bez porovnania",
     "afterRefunds": ", po vrátení {amount}",
-    "net": "Čistý peňažný tok",
-    "noIncome": "tento mesiac bez príjmu",
-    "kept": "<b>{percent}</b> príjmu zostalo",
-    "over": "o <b>{percent}</b> viac než príjem",
+    "net": "Za {month} vám zostalo",
+    "noIncome": "Tento mesiac zatiaľ bez príjmu.",
     "balance": "Zostatok",
-    "balanceAll": "Zostatok všetkých účtov",
-    "thisMonth": "<b>{amount}</b> tento mesiac",
-    "transfers": "{count, plural, one {, # prevod sa nezapočítava} few {, # prevody sa nezapočítavajú} other {, # prevodov sa nezapočítava}}"
+    "balanceAll": "Na účtoch",
+    "thisMonth": "{amount} tento mesiac",
+    "spentShare": "Minuli ste {percent} z príjmov.",
+    "overspent": "Minuli ste o {amount} viac, než prišlo.",
+    "showTransactions": ", zobraziť tieto transakcie"
   },
   "trend": {
-    "title": "Príjmy a výdavky",
-    "months": "{count} mes.",
-    "chart": "Graf",
-    "table": "Tabuľka",
-    "hint": "Výdavky sú po odpočítaní vrátených platieb. Mesiac otvoríte jeho výberom."
+    "title": "Príjmy a výdavky"
   },
   "review": {
     "title": "Na kontrolu",
-    "counted": "zahrnuté v súčtoch",
-    "emptyTitle": "Nič nečaká na kontrolu",
-    "emptyBody": "Zobrazia sa tu nové importy a označené transakcie.",
     "review": "Skontrolovať",
     "open": "Otvoriť",
     "resolve": "Vyriešiť",
@@ -47,13 +40,9 @@
   },
   "recent": {
     "title": "Posledné transakcie",
-    "count": "{total} za {month}",
     "seeAll": "Zobraziť všetky",
     "empty": "Za {month} nie sú žiadne transakcie.",
-    "caption": "Najnovšie transakcie za {month}. Transakciu otvoríte výberom príjemcu.",
-    "list": "Najnovšie transakcie za {month}",
-    "shown": "{shown} z {total}",
-    "openRegister": "Otvoriť všetky transakcie"
+    "list": "Najnovšie transakcie za {month}"
   },
   "spending": {
     "title": "Výdavky podľa kategórií",
@@ -65,10 +54,6 @@
     "none": "Za {month} nie sú žiadne výdavky.",
     "uncategorized": "Bez kategórie",
     "other": "Ostatné kategórie"
-  },
-  "categories": {
-    "title": "Kategórie",
-    "manage": "Spravovať"
   },
   "accounts": {
     "title": "Účty",
@@ -95,7 +80,6 @@
     "addAccount": "Pridať účet",
     "import": "Importovať súbor"
   },
-  "footnote": "Sumy sú v EUR. Zahraničné transakcie používajú kurz uložený pri ich importe. Prevody medzi vašimi účtami sa do súčtov nezapočítavajú.",
   "charts": {
     "legend": "Legenda",
     "income": "Príjmy",
@@ -105,7 +89,6 @@
     "trendLabel": "Príjmy a výdavky za dvanásť mesiacov. Šípkami prechádzate jednotlivé mesiace, klávesom Enter mesiac otvoríte.",
     "trendLive": "{month}: príjmy {income}, výdavky {spending}, bilancia {net}.",
     "tableCaption": "Príjmy, výdavky po odpočítaní vrátených platieb a čistý peňažný tok podľa mesiacov v EUR",
-    "byCategory": "Výdavky podľa kategórií",
     "byCategoryIn": "Výdavky podľa kategórií, {period}",
     "showTransactions": ", zobraziť tieto transakcie",
     "spent": "Minuté"

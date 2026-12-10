@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import {
-  confirmImport, dismissNotification, getImport, listNotifications, resendNotification, type Notification,
+  confirmImport, dismissNotification, getImport, ledgerQueries, listNotifications, resendNotification, type Notification,
 } from "@/lib/api";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,7 @@ export function useConfirmImport(onDone?: (message: string, error: boolean) => v
     onSuccess: (detail) => {
       client.setQueryData(["import", detail.id], detail);
       // Confirming turns categories Jev picked into payee rules.
-      for (const key of ["imports", "notifications", "transactions", "transaction", "dashboard", "rules", "payees"]) void client.invalidateQueries({ queryKey: [key] });
+      for (const key of [...ledgerQueries, "imports", "notifications", "rules"]) void client.invalidateQueries({ queryKey: [key] });
       onDone?.(t("confirmed", { count: detail.insertedCount }), false);
     },
     onError: (error) => onDone?.(error.message, true),
@@ -36,11 +36,11 @@ export function ConfirmImport({ id, report }: { id: number; report: (message: st
   if (query.data?.reviewStatus !== "needs_review") return null;
   return <Alert className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 text-[0.8125rem]">
     <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-spending ring-3 ring-spending/20" />
-    <AlertTitle className="font-mono text-[0.625rem] font-semibold tracking-wider uppercase">{t("needsReviewTitle")}</AlertTitle>
+    <AlertTitle className="text-xs font-medium ">{t("needsReviewTitle")}</AlertTitle>
     <AlertDescription className="min-w-0 flex-1 basis-full text-[0.8125rem] sm:basis-0">
       {t.rich("needsReviewBody", {
         count: query.data.insertedCount, filename: query.data.filename,
-        file: (chunks) => <span className="font-mono text-foreground">{chunks}</span>,
+        file: (chunks) => <span className="tabular-nums text-foreground">{chunks}</span>,
       })}
     </AlertDescription>
     <Button size="xs" disabled={confirm.isPending} onClick={() => confirm.mutate(id)}>
@@ -83,14 +83,14 @@ function NotificationItem({ item, report }: { item: Notification; report: (messa
     <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full ring-3",
       failure ? "bg-destructive ring-destructive/20" : "bg-spending ring-spending/20")} />
     <AlertTitle className="flex min-w-0 items-center gap-2">
-      <span className="font-mono text-[0.625rem] font-semibold tracking-wider uppercase">{t(failure ? "status.failure" : "status.review")}</span>
+      <span className="text-xs font-medium ">{t(failure ? "status.failure" : "status.review")}</span>
       <span className="truncate">{item.source}</span>
     </AlertTitle>
     <AlertDescription className="min-w-0 flex-1 basis-full text-[0.8125rem] sm:basis-0">
       <span className="text-muted-foreground">
         {failure ? item.reason : t("waiting", { count: item.newTransactions })}
       </span>
-      <span className={cn("ml-2 font-mono text-[0.6875rem] max-md:block max-md:ml-0", deliveryFailed ? "text-destructive" : "text-faint")}>{delivery}</span>
+      <span className={cn("ml-2 tabular-nums text-[0.6875rem] max-md:block max-md:ml-0", deliveryFailed ? "text-destructive" : "text-faint")}>{delivery}</span>
     </AlertDescription>
     <div className="flex items-center gap-1.5 max-sm:w-full">
       <Button asChild size="xs" variant={failure ? "outline" : "default"}>

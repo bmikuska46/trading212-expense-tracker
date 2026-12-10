@@ -9,7 +9,7 @@ export default function NotFound() {
   const t = useTranslations("pages.notFound");
   return <Empty className="min-h-[60vh]">
     <EmptyHeader>
-      <p className="font-mono text-xs tracking-wider text-faint uppercase">{t("code")}</p>
+      <p className="tabular-nums text-xs text-faint">{t("code")}</p>
       <h1 className="text-xl font-medium tracking-tight">{t("title")}</h1>
       <EmptyDescription>{t("description")}</EmptyDescription>
     </EmptyHeader>

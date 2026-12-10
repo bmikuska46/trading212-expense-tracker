@@ -109,7 +109,7 @@ function rangeReturn(ids: number[], rows: Map<number, PieValue>[]): (number | nu
 const latestOf = (values: (number | null)[]) => values.findLast((value) => value !== null) ?? null;
 
 function SeriesSwatch({ color, dashed }: { color: string; dashed?: boolean }) {
-  return <span aria-hidden="true" className={cn("inline-block size-2 shrink-0 rounded-[2px]", dashed && "border")}
+  return <span aria-hidden="true" className={cn("inline-block size-2 shrink-0 rounded-full", dashed && "border")}
     style={dashed ? { borderColor: color } : { background: color }} />;
 }
 
@@ -121,11 +121,11 @@ function Legend({ items }: { items: { label: string; color: string }[] }) {
 }
 
 function Tile({ label, value, detail }: { label: string; value: ReactNode; detail: ReactNode }) {
-  return <Card size="sm" className="px-3.5 py-3 md:px-4 md:py-3.5">
+  return <Card size="sm" className="px-4 py-3 md:px-4 md:py-3.5">
     <dl className="flex flex-col gap-1">
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="font-mono text-[1.1875rem] leading-tight font-medium tracking-tight whitespace-nowrap md:text-xl">{value}</dd>
-      <dd className="flex min-h-5 items-center gap-1 truncate font-mono text-[0.6875rem] text-faint md:text-xs">{detail}</dd>
+      <dd className="tabular-nums text-[1.1875rem] leading-tight font-medium tracking-tight whitespace-nowrap md:text-xl">{value}</dd>
+      <dd className="flex min-h-5 items-center gap-1 truncate tabular-nums text-[0.6875rem] text-faint md:text-xs">{detail}</dd>
     </dl>
   </Card>;
 }
@@ -231,7 +231,7 @@ function ChartTabs({ title, legend, chart, table, note }: {
           <TabsTrigger value="table" className="px-2 text-xs">{t("table")}</TabsTrigger>
         </TabsList>
       </>} />
-      <TabsContent value="chart" className="flex flex-col gap-2 p-3.5">
+      <TabsContent value="chart" className="flex flex-col gap-2 p-4">
         {legend && <span className="sm:hidden">{legend}</span>}
         {chart}
         <p className="text-xs text-faint">{note}</p>
@@ -257,11 +257,11 @@ function SnapshotTable({ rows, money, startedOn }: { rows: Snapshot[]; money: Mo
       const total = share(row.unrealizedMinor, row.costBasisMinor);
       const yearly = yearlyReturn(row, startedOn);
       return <TableRow key={row.at}>
-        <TableCell className={cn(cellClass, "font-mono text-xs text-muted-foreground")}>{moment.format(Date.parse(row.at))}</TableCell>
+        <TableCell className={cn(cellClass, "tabular-nums text-xs text-muted-foreground")}>{moment.format(Date.parse(row.at))}</TableCell>
         {[money.exact(row.totalValueMinor), money.exact(row.investmentsValueMinor), money.exact(row.costBasisMinor),
           money.signed(row.unrealizedMinor), total === null ? "" : percent.format(total), yearly === null ? "" : percent.format(yearly),
           money.signed(row.realizedMinor), money.exact(row.cashAvailableMinor)].map((text, index) =>
-          <TableCell key={index} className={cn(cellClass, "text-right font-mono text-[0.8125rem]")}>{text}</TableCell>)}
+          <TableCell key={index} className={cn(cellClass, "text-right tabular-nums text-[0.8125rem]")}>{text}</TableCell>)}
       </TableRow>;
     })}</TableBody>
   </Table>;
@@ -296,7 +296,7 @@ function Portfolio({ data, rows, times, money }: { data: InvestingData; rows: Sn
   </div>;
 }
 
-const chip = "inline-flex h-6 items-center gap-1.5 rounded-md border border-input px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground aria-pressed:border-foreground/30 aria-pressed:bg-accent aria-pressed:text-foreground disabled:pointer-events-none disabled:opacity-50";
+const chip = "inline-flex h-7 items-center gap-1.5 rounded-full bg-secondary px-3 text-xs text-muted-foreground transition-[background-color,color,transform] duration-150 hover:text-foreground active:scale-[0.97] aria-pressed:bg-primary/12 aria-pressed:text-primary disabled:pointer-events-none disabled:opacity-50";
 
 function Pies({ data, rows, times, money }: { data: InvestingData; rows: Snapshot[]; times: number[]; money: Money }) {
   const t = useTranslations("investing.pies");
@@ -336,11 +336,11 @@ function Pies({ data, rows, times, money }: { data: InvestingData; rows: Snapsho
       <PanelHeader title={t("title")} count={inRange.length}
         action={<Button type="button" size="xs" variant="ghost" onClick={() => setEditing(true)} disabled={data.pies.length === 0}>{t("editGroups")}</Button>} />
       {inRange.length === 0
-        ? <p className="p-3.5 text-sm text-muted-foreground">
+        ? <p className="p-4 text-sm text-muted-foreground">
           {data.pies.length ? t("noneInRange") : t("none")}
         </p>
         : <>
-          <div className="flex flex-col gap-2 border-b px-3.5 py-2.5">
+          <div className="flex flex-col gap-2 px-4 pt-4 pb-2">
             {data.groups.length > 0 && <div role="group" aria-label={t("groups")} className="flex flex-wrap gap-1.5">
               {data.groups.map((group) => {
                 const ids = groupPies(group);
@@ -359,7 +359,7 @@ function Pies({ data, rows, times, money }: { data: InvestingData; rows: Snapsho
             </div>
           </div>
           <PieTable pies={visible} first={first} latest={latest} byPie={byPie} money={money} narrowed={Boolean(narrowed)} />
-          <CardFooter className="bg-transparent px-3.5 py-2.5 text-xs text-faint">
+          <CardFooter className="bg-transparent px-4 py-2.5 text-xs text-faint">
             {t("footer")}
           </CardFooter>
         </>}
@@ -374,7 +374,7 @@ function PieTable({ pies, first, latest, byPie, money, narrowed }: {
 }) {
   const t = useTranslations("investing.pies");
   const right = "text-right";
-  const number = cn(cellClass, "text-right font-mono text-[0.8125rem]");
+  const number = cn(cellClass, "text-right tabular-nums text-[0.8125rem]");
   const optional = "max-md:hidden";
   const line = (key: string | number, name: ReactNode, value: Omit<PieValue, "id">, change: number, inRange: number | null) => {
     const gain = share(value.resultMinor, value.investedMinor);
@@ -456,7 +456,7 @@ function PieCharts({ pies, byPie, times, money }: { pies: Pie[]; byPie: Map<numb
       <PanelHeader title={t("performance")} count={pies.length} action={<TabsList className="h-7!">
         {tabs.map((tab) => <TabsTrigger key={tab.value} value={tab.value} className="px-2 text-xs">{tab.label}</TabsTrigger>)}
       </TabsList>} />
-      {tabs.map((tab) => <TabsContent key={tab.value} value={tab.value} className="flex flex-col gap-2 p-3.5">
+      {tabs.map((tab) => <TabsContent key={tab.value} value={tab.value} className="flex flex-col gap-2 p-4">
         {tab.chart}
         <p className="text-xs text-faint">{tab.note} {t("chipsHint")}</p>
       </TabsContent>)}
@@ -543,7 +543,7 @@ function GroupFields({ group, pies }: { group: InvestingGroup; pies: Pie[] }) {
   const toggle = (id: number, checked: boolean) =>
     update.mutate({ name: group.name, pieIds: checked ? [...group.pieIds, id] : group.pieIds.filter((pie) => pie !== id) });
   const error = update.error ?? remove.error;
-  return <li className="flex flex-col gap-2 rounded-lg border p-3">
+  return <li className="flex flex-col gap-2 rounded-xl bg-muted/60 p-3">
     <div className="flex items-center gap-2">
       <label htmlFor={`investing-group-${group.id}`} className="sr-only">{t("name", { name: group.name })}</label>
       <Input id={`investing-group-${group.id}`} value={name} maxLength={100} autoComplete="off" className="h-8"
@@ -624,8 +624,9 @@ export function Investing() {
 
   return <>
     <PageToolbar>
-      <ToggleGroup type="single" variant="outline" size="sm" spacing={0} value={range} onValueChange={pick} aria-label={t("ranges.label")}>
-        {ranges.map((item) => <ToggleGroupItem key={item} value={item} aria-label={t(`ranges.${item}.name`)} className="px-2.5 font-mono text-xs">
+      <ToggleGroup type="single" size="sm" spacing={1} value={range} onValueChange={pick} aria-label={t("ranges.label")}
+        className="gap-0.5 rounded-full bg-secondary p-0.5">
+        {ranges.map((item) => <ToggleGroupItem key={item} value={item} aria-label={t(`ranges.${item}.name`)} className="h-7 rounded-full px-3 tabular-nums text-xs text-muted-foreground hover:bg-transparent data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-sm">
           {t(`ranges.${item}.label`)}
         </ToggleGroupItem>)}
       </ToggleGroup>
@@ -652,7 +653,7 @@ export function Investing() {
           <p>{t.rich("paused.body", { link: (chunks) => <Link href="/settings/" className="underline underline-offset-4">{chunks}</Link> })}</p>
         </AlertDescription>
       </Alert>}
-      {rows.length === 0 && <Empty className="border">
+      {rows.length === 0 && <Empty className="rounded-2xl bg-card shadow-(--surface-shadow)">
         <EmptyHeader>
           <EmptyTitle>{data.configured ? t("empty.none", { range: rangeName }) : t("empty.connect")}</EmptyTitle>
           <EmptyDescription>

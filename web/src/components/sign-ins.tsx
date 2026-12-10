@@ -52,7 +52,7 @@ export function SignIns() {
   const query = useQuery({ queryKey: ["sessions"], queryFn: listSessions });
   return <Card size="sm" className="gap-0 py-0">
     <PanelHeader id="sign-ins-heading" title={t("title")} count={query.data?.length} />
-    <CardContent className="px-3.5 py-3">
+    <CardContent className="px-4 py-3">
       {query.isPending ? <div role="status" aria-label={t("loading")} className="flex flex-col gap-2">
         {Array.from({ length: 2 }, (_, index) => <Skeleton key={index} className="h-10" />)}
       </div>
@@ -64,7 +64,7 @@ export function SignIns() {
               {entry.current && <Badge variant="secondary">{t("current")}</Badge>}
             </span>
             <span className="truncate text-muted-foreground">{device(entry.userAgent) || t("unknownDevice")}</span>
-            <span className="flex flex-wrap gap-x-2 font-mono text-faint">
+            <span className="flex flex-wrap gap-x-2 tabular-nums text-faint">
               <span>{formatDateTime(entry.createdAt)}</span>
               {entry.ip && <span className="break-all">{entry.ip}</span>}
             </span>

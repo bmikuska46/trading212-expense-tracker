@@ -56,7 +56,7 @@ function CheckResult({ check, checkedAt }: { check: Check; checkedAt?: string })
           </li>;
         })}
       </ul>}
-      {checkedAt && <p className="mt-1.5 font-mono text-xs text-faint">{t("checked", { date: formatDateTime(checkedAt) })}</p>}
+      {checkedAt && <p className="mt-1.5 tabular-nums text-xs text-faint">{t("checked", { date: formatDateTime(checkedAt) })}</p>}
     </AlertDescription>
   </Alert>;
 }
@@ -131,7 +131,7 @@ function IntegrationCard<T extends FieldValues>({ integration, title, descriptio
   return <Card size="sm" className="gap-0 py-0">
     <PanelHeader id={headingId} title={title} action={<StatusBadge integration={integration} />} />
     <form noValidate aria-labelledby={headingId} onSubmit={form.handleSubmit((values) => { setMessage(""); saving.mutate(values); })}>
-      <CardContent className={cn("flex flex-col gap-3 px-3.5 py-3", compactFields)}>
+      <CardContent className={cn("flex flex-col gap-3 px-4 py-3", compactFields)}>
         <p className="text-xs text-muted-foreground">{description}</p>
         {message && <Alert variant="destructive" className={alertClass}><AlertDescription role="alert" className={alertDescriptionClass}>{message}</AlertDescription></Alert>}
         <FieldGroup className="grid gap-3 sm:grid-cols-2">{children}</FieldGroup>
@@ -252,7 +252,7 @@ function SharedCard({ integration, title, description, email }: { integration: I
   const t = useTranslations("integrations");
   return <Card size="sm" className="gap-0 py-0">
     <PanelHeader title={title} action={<StatusBadge integration={integration} />} />
-    <CardContent className="flex flex-col gap-1.5 px-3.5 py-3 text-xs text-muted-foreground">
+    <CardContent className="flex flex-col gap-1.5 px-4 py-3 text-xs text-muted-foreground">
       <p>{description}</p>
       {email && integration.enabled && <p>{t("sharedRecipient", { email })}</p>}
     </CardContent>

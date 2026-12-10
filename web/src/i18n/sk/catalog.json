@@ -59,7 +59,9 @@
     "empty": "Zatiaľ žiadne pravidlá. Keď v registri opravíte kategóriu, môžete z nej hneď vytvoriť pravidlo.",
     "caption": "Chýbajúci príjemcovia a kategórie sa vytvoria, keď ich pravidlo uvádza.",
     "active": "Aktívne",
-    "footer": "Pravidlo zaradí nové transakcie od príjemcu do kategórie, pri ručných záznamoch aj importoch. Existujúce transakcie nikdy nemení a chýbajúceho príjemcu alebo kategóriu vytvorí."
+    "footer": "Pravidlo zaradí nové transakcie od príjemcu do kategórie, pri ručných záznamoch aj importoch. Existujúce transakcie nikdy nemení a chýbajúceho príjemcu alebo kategóriu vytvorí.",
+    "confirmDelete": "Odstrániť pravidlo?",
+    "keep": "Ponechať"
   },
   "categories": {
     "loading": "Načítavam kategórie",

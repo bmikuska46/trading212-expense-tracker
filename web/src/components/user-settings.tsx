@@ -64,7 +64,7 @@ function AddUserForm({ report }: { report: (text: string) => void }) {
       </Field>
       <Field data-invalid={Boolean(errors.password)}>
         <FieldLabel htmlFor="new-user-password">{t("temporaryPassword")}</FieldLabel>
-        <Input id="new-user-password" type="text" autoComplete="off" spellCheck={false} className="h-8 font-mono text-[0.8125rem]"
+        <Input id="new-user-password" type="text" autoComplete="off" spellCheck={false} className="h-8 tabular-nums text-[0.8125rem]"
           aria-invalid={Boolean(errors.password)}
           aria-describedby={`new-user-password-description${errors.password ? " new-user-password-error" : ""}`}
           {...form.register("password", rules)} />
@@ -104,7 +104,7 @@ function ResetDialog({ user, onClose, report }: { user: UserEntry; onClose: () =
         {message && <p role="alert" className="text-xs text-destructive">{message}</p>}
         <Field data-invalid={Boolean(error)}>
           <FieldLabel htmlFor="reset-password">{t("temporaryPassword")}</FieldLabel>
-          <Input id="reset-password" type="text" autoComplete="off" spellCheck={false} autoFocus className="font-mono"
+          <Input id="reset-password" type="text" autoComplete="off" spellCheck={false} autoFocus className="tabular-nums"
             aria-invalid={Boolean(error)} aria-describedby={error ? "reset-password-error" : undefined} {...form.register("password", rules)} />
           {error && <FieldError id="reset-password-error">{error.message}</FieldError>}
         </Field>
@@ -157,14 +157,15 @@ export function UserSettings() {
   return <Card size="sm" className="gap-0 py-0">
     <PanelHeader id="users-heading" title={t("title")} count={query.data?.length} />
     <CardContent className="flex flex-col gap-3 px-0 py-0">
-      <p className="px-3.5 pt-3 text-xs text-muted-foreground">{t("intro")}</p>
-      {query.isPending ? <div role="status" aria-label={t("loading")} className="px-3.5"><Skeleton className="h-16" /></div>
-        : query.isError ? <p role="alert" className="px-3.5 text-sm text-destructive">{query.error.message}</p>
+      <p className="px-4 pt-3 text-xs text-muted-foreground">{t("intro")}</p>
+      {query.isPending ? <div role="status" aria-label={t("loading")} className="px-4"><Skeleton className="h-16" /></div>
+        : query.isError ? <p role="alert" className="px-4 text-sm text-destructive">{query.error.message}</p>
         : <Table>
           <TableCaption className="sr-only">{t("caption")}</TableCaption>
           <TableHeader>
             <TableRow>
               <TableHead className={headClass}>{t("email")}</TableHead>
+              <TableHead className={cn(headClass, "max-sm:hidden")}>{t("lastSeen")}</TableHead>
               <TableHead className={cn(headClass, "max-sm:hidden")}>{t("created")}</TableHead>
               <TableHead className={headClass}><span className="sr-only">{t("actionsColumn")}</span></TableHead>
             </TableRow>
@@ -173,12 +174,18 @@ export function UserSettings() {
             {query.data.map((user) => <TableRow key={user.id}>
               <TableCell className={cn(cellClass, "max-w-56")}>
                 <span className="flex min-w-0 items-center gap-2">
-                  <span className="truncate font-mono text-xs">{user.email}</span>
+                  <span className="truncate tabular-nums text-xs">{user.email}</span>
                   {user.owner ? <Badge variant="secondary">{t("you")}</Badge>
                     : user.mustChangePassword && <Badge variant="outline">{t("pending")}</Badge>}
                 </span>
               </TableCell>
-              <TableCell className={cn(cellClass, "font-mono text-xs text-muted-foreground max-sm:hidden")}>{formatDateTime(user.createdAt)}</TableCell>
+              <TableCell className={cn(cellClass, "tabular-nums text-xs text-muted-foreground max-sm:hidden")}>
+                {user.lastSeenAt ? <span className="flex flex-col gap-0.5">
+                  <span className="text-foreground">{formatDateTime(user.lastSeenAt)}</span>
+                  {user.lastLoginAt && <span>{t("lastLogin", { date: formatDateTime(user.lastLoginAt) })}</span>}
+                </span> : t("never")}
+              </TableCell>
+              <TableCell className={cn(cellClass, "tabular-nums text-xs text-muted-foreground max-sm:hidden")}>{formatDateTime(user.createdAt)}</TableCell>
               <TableCell className={cn(cellClass, "w-10 text-right")}>
                 {!user.owner && <DropdownMenu>
                   <DropdownMenuTrigger asChild>

@@ -12,7 +12,6 @@ import { dateFormat, formatEURCents, monthLabel, numberFormat } from "@/lib/form
 import { cn } from "@/lib/utils";
 
 type TrendMonth = Dashboard["trend"][number];
-type CategoryLine = Dashboard["categories"][number];
 
 function useWidth<T extends HTMLElement>() {
   const ref = useRef<T>(null);
@@ -60,7 +59,7 @@ function barPath(x: number, base: number, end: number, width: number) {
 }
 
 export function Swatch({ className }: { className: string }) {
-  return <span aria-hidden="true" className={cn("inline-block size-2 shrink-0 rounded-[2px]", className)} />;
+  return <span aria-hidden="true" className={cn("inline-block size-2 shrink-0 rounded-full", className)} />;
 }
 
 export function TrendLegend() {
@@ -115,7 +114,7 @@ export function TrendChart({ trend, selected, onSelect }: {
       {scale.map((value) => <g key={value}>
         <line x1={margin.left} x2={width - margin.right} y1={y(value)} y2={y(value)}
           className={value === 0 ? "stroke-foreground/30" : "stroke-border"} strokeWidth={1} shapeRendering="crispEdges" />
-        <text x={margin.left - 8} y={y(value)} dy="0.32em" textAnchor="end" className="fill-faint font-mono text-[0.6875rem]">
+        <text x={margin.left - 8} y={y(value)} dy="0.32em" textAnchor="end" className="fill-faint tabular-nums text-[0.6875rem]">
           {compact.format(value / 100)}
         </text>
       </g>)}
@@ -128,25 +127,25 @@ export function TrendChart({ trend, selected, onSelect }: {
           <path d={barPath(center - bar - 1, base, y(month.incomeEurCents), bar)} className="fill-income" />
           <path d={barPath(center + 1, base, y(month.spendingEurCents), bar)} className="fill-spending" />
           <text x={center} y={height - margin.bottom + 16} textAnchor="middle"
-            className={cn("font-mono text-[0.6875rem]", isSelected ? "fill-foreground font-medium" : "fill-faint")}>{monthTick(month.month, tickStyle)}</text>
+            className={cn("tabular-nums text-[0.6875rem]", isSelected ? "fill-foreground font-medium" : "fill-faint")}>{monthTick(month.month, tickStyle)}</text>
           {(index === 0 || month.month.endsWith("-01")) && <text x={center} y={height - margin.bottom + 30} textAnchor="middle"
-            className="fill-faint font-mono text-[0.6875rem]">{month.month.slice(0, 4)}</text>}
+            className="fill-faint tabular-nums text-[0.6875rem]">{month.month.slice(0, 4)}</text>}
           <rect x={left} y={margin.top} width={band} height={plot.height + 24} fill="transparent" className="cursor-pointer"
             onPointerEnter={() => setActive(index)} onClick={() => onSelect(month.month)} />
         </g>;
       })}
     </svg>}
     {current && <div role="presentation"
-      className={cn("pointer-events-none absolute top-0 z-10 w-48 rounded-md border bg-popover p-2.5 text-xs text-popover-foreground shadow-lg", align)}
+      className={cn("pointer-events-none absolute top-0 z-10 w-48 rounded-xl bg-popover/95 p-3 text-xs text-popover-foreground shadow-lg ring-1 ring-foreground/5 backdrop-blur-xl", align)}
       style={{ left: tooltipLeft }}>
       <p className="font-medium">{monthLabel(current.month)}</p>
       <dl className="mt-1.5 grid grid-cols-[auto_1fr] items-center gap-x-2 gap-y-1">
         <dt className="flex items-center gap-2 text-muted-foreground"><Swatch className="bg-income" />{t("income")}</dt>
-        <dd className="text-right font-mono">{formatEURCents(current.incomeEurCents)}</dd>
+        <dd className="text-right tabular-nums">{formatEURCents(current.incomeEurCents)}</dd>
         <dt className="flex items-center gap-2 text-muted-foreground"><Swatch className="bg-spending" />{t("spending")}</dt>
-        <dd className="text-right font-mono">{formatEURCents(current.spendingEurCents)}</dd>
+        <dd className="text-right tabular-nums">{formatEURCents(current.spendingEurCents)}</dd>
         <dt className="pl-4 text-muted-foreground">{t("net")}</dt>
-        <dd className="text-right font-mono">{formatEURCents(current.netEurCents, { signed: true })}</dd>
+        <dd className="text-right tabular-nums">{formatEURCents(current.netEurCents, { signed: true })}</dd>
       </dl>
     </div>}
     <p aria-live="polite" className="sr-only">
@@ -163,7 +162,7 @@ export function TrendTable({ trend, selected }: { trend: TrendMonth[]; selected:
   return <div className="overflow-x-auto">
     <table className="w-full text-sm">
       <caption className="sr-only">{t("tableCaption")}</caption>
-      <thead><tr className="border-b text-left font-mono text-[0.6875rem] tracking-wider text-faint uppercase">
+      <thead><tr className="border-b text-left text-xs font-medium text-faint">
         <th scope="col" className="py-2 pr-3 font-medium">{t("month")}</th>
         <th scope="col" className="py-2 pr-3 text-right font-medium">{t("income")}</th>
         <th scope="col" className="py-2 pr-3 text-right font-medium">{t("spending")}</th>
@@ -172,43 +171,12 @@ export function TrendTable({ trend, selected }: { trend: TrendMonth[]; selected:
       <tbody>{trend.map((month) => <tr key={month.month} aria-current={month.month === selected ? "date" : undefined}
         className="border-b last:border-0 aria-[current]:bg-accent">
         <th scope="row" className="py-1.5 pr-3 text-left font-normal text-muted-foreground">{monthLabel(month.month, "short")}</th>
-        <td className="py-1.5 pr-3 text-right font-mono">{formatEURCents(month.incomeEurCents)}</td>
-        <td className="py-1.5 pr-3 text-right font-mono">{formatEURCents(month.spendingEurCents)}</td>
-        <td className="py-1.5 text-right font-mono">{formatEURCents(month.netEurCents, { signed: true })}</td>
+        <td className="py-1.5 pr-3 text-right tabular-nums">{formatEURCents(month.incomeEurCents)}</td>
+        <td className="py-1.5 pr-3 text-right tabular-nums">{formatEURCents(month.spendingEurCents)}</td>
+        <td className="py-1.5 text-right tabular-nums">{formatEURCents(month.netEurCents, { signed: true })}</td>
       </tr>)}</tbody>
     </table>
   </div>;
-}
-
-// CategoryBars is a ranked bar list. Each line names its category, amount
-// and share directly, so the list doubles as its own table.
-export function CategoryBars({ categories, spending, href }: {
-  categories: CategoryLine[]; spending: number; href: (categoryId: number) => string;
-}) {
-  const largest = Math.max(1, ...categories.map((line) => line.spendingEurCents));
-  const t = useTranslations("dashboard.charts");
-  const percent = numberFormat({ style: "percent", maximumFractionDigits: 0 });
-  return <ul className="flex flex-col py-1.5" aria-label={t("byCategory")}>
-    {categories.map((line) => {
-      const content = <>
-        <span className="truncate text-muted-foreground group-hover/line:text-foreground">{line.categoryName}</span>
-        <span aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-muted">
-          <span className={cn("block h-full rounded-full bg-spending", line.other && "opacity-60")}
-            style={{ width: `${(Math.max(0, line.spendingEurCents) / largest) * 100}%` }} />
-        </span>
-        <span className="text-right font-mono text-[0.8125rem] font-medium">{formatEURCents(line.spendingEurCents)}</span>
-        <span className="text-right font-mono text-[0.6875rem] text-faint max-sm:hidden">{spending > 0 ? percent.format(line.spendingEurCents / spending) : ""}</span>
-      </>;
-      const className = "group/line grid grid-cols-[6rem_1fr_5.5rem] items-center gap-2.5 px-3.5 py-1.5 sm:grid-cols-[6rem_1fr_5.5rem_2.25rem]";
-      return <li key={line.other ? "other" : line.categoryId ?? line.categoryName}>
-        {line.categoryId !== null && !line.other
-          ? <Link href={href(line.categoryId)} className={cn(className, "hover:bg-muted/50 focus-visible:-outline-offset-2")}>
-            {content}<span className="sr-only">{t("showTransactions")}</span>
-          </Link>
-          : <div className={className}>{content}</div>}
-      </li>;
-    })}
-  </ul>;
 }
 
 export type CategorySlice = {
@@ -227,7 +195,7 @@ function wedge(center: number, outer: number, inner: number, start: number, end:
 // the slice under the pointer or focus. The legend beside it names every
 // slice with its amount and share, so it doubles as the table view.
 export function CategoryPie({ slices, label, href }: {
-  slices: CategorySlice[]; label: string; href: (categoryId: number) => string;
+  slices: CategorySlice[]; label: string; href: (categoryId: number | null) => string;
 }) {
   const t = useTranslations("dashboard.charts");
   const [active, setActive] = useState<string | null>(null);
@@ -243,7 +211,7 @@ export function CategoryPie({ slices, label, href }: {
     return [...list, { slice, start, end: start + (slice.cents / total) * Math.PI * 2 }];
   }, []);
 
-  return <div className="grid items-center gap-4 p-3.5 sm:grid-cols-[auto_minmax(0,1fr)]" onPointerLeave={() => setActive(null)}>
+  return <div className="grid items-center gap-4 p-4 sm:grid-cols-[auto_minmax(0,1fr)]" onPointerLeave={() => setActive(null)}>
     <div className="relative mx-auto" style={{ width: size, height: size }}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true" className="block overflow-visible">
         {arcs.map(({ slice, start, end }) => {
@@ -253,30 +221,30 @@ export function CategoryPie({ slices, label, href }: {
             ? <circle key={slice.key} cx={center} cy={center} r={(outer + inner) / 2} fill="none"
               style={{ stroke: slice.color }} strokeWidth={outer - inner} onPointerEnter={() => setActive(slice.key)} />
             : <path key={slice.key} d={wedge(center, lifted ? outer + 4 : outer, inner, start, end)} style={style}
-              className="stroke-card transition-opacity" strokeWidth={2} strokeLinejoin="round"
+              className="stroke-card transition-opacity" strokeWidth={3} strokeLinejoin="round"
               onPointerEnter={() => setActive(slice.key)} />;
         })}
       </svg>
       <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-12 text-center">
         <span className="max-w-full truncate text-xs text-muted-foreground">{current ? current.name : t("spent")}</span>
-        <span className="font-mono text-[0.9375rem] font-medium tracking-tight">{formatEURCents(current ? current.cents : total)}</span>
-        <span className="font-mono text-[0.6875rem] text-faint">{current ? percent.format(current.cents / total) : label}</span>
+        <span className="tabular-nums text-lg font-semibold tracking-tight">{formatEURCents(current ? current.cents : total)}</span>
+        <span className="tabular-nums text-[0.6875rem] text-faint">{current ? percent.format(current.cents / total) : label}</span>
       </div>
     </div>
     <ul className="flex flex-col" aria-label={t("byCategoryIn", { period: label })}>
       {slices.map((slice) => {
         const content = <>
-          <span aria-hidden="true" className="size-2.5 rounded-[2px]" style={{ background: slice.color }} />
+          <span aria-hidden="true" className="size-2.5 rounded-full" style={{ background: slice.color }} />
           <span className="truncate text-muted-foreground group-hover/line:text-foreground">{slice.name}</span>
-          <span className="text-right font-mono text-[0.8125rem] font-medium">{formatEURCents(slice.cents)}</span>
-          <span className="text-right font-mono text-[0.6875rem] text-faint">{percent.format(slice.cents / total)}</span>
+          <span className="text-right tabular-nums text-[0.8125rem] font-medium">{formatEURCents(slice.cents)}</span>
+          <span className="text-right tabular-nums text-[0.6875rem] text-faint">{percent.format(slice.cents / total)}</span>
         </>;
-        const className = cn("group/line grid grid-cols-[0.625rem_minmax(0,1fr)_auto_3rem] items-center gap-2.5 rounded-md px-2 py-1.5",
+        const className = cn("group/line grid grid-cols-[0.625rem_minmax(0,1fr)_auto_3rem] items-center gap-2.5 rounded-lg px-2 py-1.5",
           slice.key === active && "bg-muted/60");
         const events = { onPointerEnter: () => setActive(slice.key), onFocus: () => setActive(slice.key), onBlur: () => setActive(null) };
         return <li key={slice.key}>
-          {slice.categoryId !== null && !slice.other
-            ? <Link href={href(slice.categoryId)} className={cn(className, "hover:bg-muted/50 focus-visible:-outline-offset-2")} {...events}>
+          {slice.other || slice.categoryId !== null
+            ? <Link href={href(slice.other ? null : slice.categoryId)} className={cn(className, "hover:bg-muted/50 focus-visible:-outline-offset-2")} {...events}>
               {content}<span className="sr-only">{t("showTransactions")}</span>
             </Link>
             : <div className={className} {...events}>{content}</div>}

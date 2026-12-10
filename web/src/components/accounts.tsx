@@ -35,14 +35,14 @@ const columns = (t: T): ColumnDef<typeof features, Account>[] => [
     accessorKey: "provider", header: t("columns.provider"),
     cell: ({ row }) => row.original.provider === "trading212" ? <Badge variant="outline">Trading 212</Badge> : <Badge variant="secondary">{t("manual")}</Badge>,
   },
-  { accessorKey: "transactionCount", header: t("columns.transactionCount"), cell: ({ row }) => <span className="font-mono text-muted-foreground">{formatNumber(row.original.transactionCount)}</span> },
+  { accessorKey: "transactionCount", header: t("columns.transactionCount"), cell: ({ row }) => <span className="tabular-nums text-muted-foreground">{formatNumber(row.original.transactionCount)}</span> },
   {
     accessorKey: "balance", header: t("columns.balance"),
-    cell: ({ row }) => <span className="font-mono">{formatMoney(row.original.balance, row.original.currency)}</span>,
+    cell: ({ row }) => <span className="tabular-nums">{formatMoney(row.original.balance, row.original.currency)}</span>,
   },
   {
     accessorKey: "balanceEurCents", header: t("columns.balanceEurCents"),
-    cell: ({ row }) => <span className="font-mono font-medium">{formatEURCents(row.original.balanceEurCents)}</span>,
+    cell: ({ row }) => <span className="tabular-nums font-medium">{formatEURCents(row.original.balanceEurCents)}</span>,
   },
 ];
 
@@ -77,7 +77,7 @@ function CreateAccount() {
   });
   return <Card size="sm" className="gap-0 self-start py-0">
     <PanelHeader id="add-account-heading" title={t("title")} />
-    <CardContent className="px-3.5 py-3">
+    <CardContent className="px-4 py-3">
       <form noValidate aria-labelledby="add-account-heading" className="flex flex-col gap-3"
         onSubmit={form.handleSubmit((values) => { setStatus(""); mutation.mutate(values); })}>
         <div className="flex items-start gap-2">
@@ -91,7 +91,7 @@ function CreateAccount() {
           <Field data-invalid={Boolean(errors.currency)} className="w-24 gap-1">
             <FieldLabel htmlFor="account-currency" className="text-xs text-muted-foreground">{t("currency")}</FieldLabel>
             <Controller control={form.control} name="currency" render={({ field }) =>
-              <SelectCombobox id="account-currency" size="sm" className="w-full font-mono" aria-invalid={Boolean(errors.currency)}
+              <SelectCombobox id="account-currency" size="sm" className="w-full tabular-nums" aria-invalid={Boolean(errors.currency)}
                 aria-describedby={errors.currency ? "account-currency-error" : undefined} {...field}
                 options={(currencies.data ?? ["EUR"]).map((code) => ({ value: code, label: code }))} />} />
             {errors.currency && <FieldError id="account-currency-error">{errors.currency.message}</FieldError>}
@@ -139,9 +139,9 @@ function AccountTable({ data }: { data: Account[] }) {
       <TableRow className="hover:bg-transparent">
         <TableHead scope="row" className={cn(cellClass, "h-auto text-xs font-medium text-muted-foreground")}>{t("total")}</TableHead>
         <TableCell className={cn(cellClass, columnClass.provider)} />
-        <TableCell className={cn(cellClass, "font-mono text-muted-foreground", columnClass.transactionCount)}>{formatNumber(totalRows)}</TableCell>
+        <TableCell className={cn(cellClass, "tabular-nums text-muted-foreground", columnClass.transactionCount)}>{formatNumber(totalRows)}</TableCell>
         <TableCell className={cn(cellClass, columnClass.balance)} />
-        <TableCell className={cn(cellClass, "font-mono font-medium", columnClass.balanceEurCents)}>{formatEURCents(totalEurCents)}</TableCell>
+        <TableCell className={cn(cellClass, "tabular-nums font-medium", columnClass.balanceEurCents)}>{formatEURCents(totalEurCents)}</TableCell>
       </TableRow>
     </TableFooter>
   </Table>;
@@ -153,10 +153,10 @@ export function Accounts() {
   return <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_20rem]">
     <Card size="sm" className="gap-0 py-0">
       <PanelHeader id="accounts-heading" title={t("title")} count={query.data?.length} />
-      {query.isPending ? <div role="status" aria-label={t("loading")} className="flex flex-col gap-2 p-3.5">
+      {query.isPending ? <div role="status" aria-label={t("loading")} className="flex flex-col gap-2 p-4">
         {Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="h-6" />)}
       </div> :
-        query.isError ? <p role="alert" className="px-3.5 py-3 text-sm text-destructive">{query.error.message}</p> :
+        query.isError ? <p role="alert" className="px-4 py-3 text-sm text-destructive">{query.error.message}</p> :
         query.data.length === 0 ? <Empty className="py-10">
           <EmptyHeader>
             <EmptyTitle>{t("empty.title")}</EmptyTitle>

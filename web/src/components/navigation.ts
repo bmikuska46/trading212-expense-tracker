@@ -18,11 +18,9 @@ export const navigation: Destination[] = [
   { href: "/settings/", page: "settings", icon: Settings },
 ];
 
-// The rail groups pages by what they are for.
-export const navigationGroups = [
-  { title: "ledger", hrefs: ["/", "/transactions/", "/accounts/"] },
+// The rail shows the everyday pages first, then the ones used now and then.
+export const navigationGroups: { title?: "organize" | "data"; hrefs: string[] }[] = [
+  { hrefs: ["/", "/transactions/", "/accounts/", "/investing/", "/chat/"] },
   { title: "organize", hrefs: ["/categories/", "/payees/", "/subscriptions/"] },
-  { title: "investing", hrefs: ["/investing/"] },
-  { title: "assistant", hrefs: ["/chat/"] },
   { title: "data", hrefs: ["/imports/", "/settings/"] },
-] as const;
+];

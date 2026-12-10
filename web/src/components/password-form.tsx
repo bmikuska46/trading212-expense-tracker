@@ -100,7 +100,7 @@ export function ChangePasswordPage() {
       <p className="text-sm text-muted-foreground">{t("chooseOwnPasswordHint")}</p>
     </div>
     <Card size="sm" className="gap-0 py-0">
-      <CardContent className="px-3.5 py-4">
+      <CardContent className="px-4 py-4">
         {/* The shell leaves this page once the session no longer asks for a new password. */}
         <PasswordFields id="forced-password" autoFocus onChanged={(session) => client.setQueryData(["session"], session)} />
       </CardContent>
@@ -119,7 +119,7 @@ export function PasswordSettings() {
   const [status, setStatus] = useState("");
   return <Card size="sm" className="gap-0 py-0">
     <PanelHeader id="password-heading" title={t("password")} />
-    <CardContent className="flex flex-col gap-2 px-3.5 py-3">
+    <CardContent className="flex flex-col gap-2 px-4 py-3">
       <PasswordFields id="password" onChanged={() => {
         setStatus(t("passwordChanged"));
         void client.invalidateQueries({ queryKey: ["sessions"] });

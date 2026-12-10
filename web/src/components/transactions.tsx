@@ -2,14 +2,15 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, useMutation, usePrefetchQuery, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useHotkey } from "@tanstack/react-hotkeys";
+import { Combobox as ComboboxPrimitive } from "@base-ui/react";
 import {
   rowSelectionFeature, rowSortingFeature, tableFeatures, useTable,
   type ColumnDef, type RowSelectionState, type SortingState,
 } from "@tanstack/react-table";
-import { useCallback, useMemo, useState } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { useCallback, useEffect, useEffectEvent, useMemo, useState } from "react";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { useTranslations } from "next-intl";
 import { ArrowDownToLine, ChevronLeft, ChevronRight, CornerDownLeft, Search, Sparkles, X } from "lucide-react";
 import {
@@ -17,7 +18,7 @@ import {
   listTransactions, registerSearch, ledgerQueries,
   type Account, type BulkInput, type Entity, type RegisterQuery, type RuleSuggestion, type Transaction,
 } from "@/lib/api";
-import { formatEURCents, formatNumber } from "@/lib/format";
+import { formatEURCents, formatNumber, lastDay, shiftMonth, todayIn } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { dialogOpen } from "@/components/keyboard-shortcuts";
 import { ConfirmImport } from "@/components/notifications";
@@ -25,17 +26,17 @@ import { PageToolbar } from "@/components/page-toolbar";
 import { cellClass, headClass } from "@/components/panel";
 import { SelectCombobox, type SelectOption } from "@/components/select-combobox";
 import { ariaSort, SortButton } from "@/components/sortable";
-import { Amount, CategoryChip, categoryText, payeeText, shortDate, TransactionBadges, type TransactionsT } from "@/components/transaction-bits";
-import { kinds, RuleOffer, TransactionEditor, type EditorTarget } from "@/components/transaction-editor";
+import { Amount, CategoryChip, categoryChipClass, categoryText, payeeText, shortDate, TransactionBadges, type TransactionsT } from "@/components/transaction-bits";
+import { kinds, patchRegister, RuleOffer, TransactionEditor, type EditorTarget } from "@/components/transaction-editor";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Card, CardFooter } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from "@/components/ui/combobox";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
-import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -76,7 +77,52 @@ const columnClass: Record<string, string> = {
   amount: "w-px",
 };
 
-function columns(t: TransactionsT, kindLabel: (kind: Transaction["kind"]) => string, edit: (id: number) => void): ColumnDef<typeof features, Transaction>[] {
+// The bulk endpoint refuses a category on transfers, split transactions and
+// linked refunds, so their chip stays a plain label.
+const recategorizable = (row: Transaction) => row.kind !== "transfer" && row.splitCount === 0 && row.refundOf === null;
+
+// CategoryCell recategorizes one row in place through the bulk endpoint. It
+// reads categories from the cache: passing them in would rebuild the columns,
+// and remount every cell, each time their transaction counts refresh.
+function CategoryCell({ row, report }: { row: Transaction; report: (message: string) => void }) {
+  const t = useTranslations("transactions");
+  const client = useQueryClient();
+  const categories = useQuery({ queryKey: ["categories"], queryFn: listCategories }).data ?? [];
+  const mutation = useMutation({
+    mutationFn: bulkTransactions,
+    onSuccess: (_, input) => {
+      patchBulk(client, input, [], categories);
+      for (const key of ledgerQueries) void client.invalidateQueries({ queryKey: [key] });
+    },
+    onError: (error) => report(error.message),
+  });
+  if (!recategorizable(row)) return <CategoryChip row={row} />;
+  const options = categories.map((category) => ({ value: category.id, label: category.name }));
+  const selected = options.find((option) => option.value === row.categoryId) ?? null;
+  return <ComboboxPrimitive.Root items={options} value={selected} autoHighlight
+    itemToStringLabel={(option) => option.label} isItemEqualToValue={(item, current) => item.value === current.value}
+    onValueChange={(option) => {
+      if (option && option.value !== row.categoryId) {
+        mutation.mutate({ action: "update", categoryId: option.value, items: [{ id: row.id, revision: row.revision }] });
+      }
+    }}>
+    <ComboboxPrimitive.Trigger disabled={mutation.isPending}
+      aria-label={t("columns.changeCategory", { category: categoryText(t, row), payee: payeeText(t, row) })}
+      className={cn(categoryChipClass(row), "cursor-pointer outline-none hover:border-input focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60")}>
+      {categoryText(t, row)}
+    </ComboboxPrimitive.Trigger>
+    <ComboboxContent className="w-56">
+      <ComboboxInput showTrigger={false} placeholder={t("columns.findCategory")} aria-label={t("columns.findCategory")} />
+      <ComboboxEmpty>{t("columns.noCategory")}</ComboboxEmpty>
+      <ComboboxList>
+        {(option: (typeof options)[number]) => <ComboboxItem key={option.value} value={option}>{option.label}</ComboboxItem>}
+      </ComboboxList>
+    </ComboboxContent>
+  </ComboboxPrimitive.Root>;
+}
+
+function columns(t: TransactionsT, kindLabel: (kind: Transaction["kind"]) => string, edit: (id: number) => void,
+  report: (message: string) => void): ColumnDef<typeof features, Transaction>[] {
   return [
     {
       id: "select", enableSorting: false,
@@ -88,7 +134,7 @@ function columns(t: TransactionsT, kindLabel: (kind: Transaction["kind"]) => str
     },
     {
       id: "date", accessorKey: "date", header: t("columns.date"),
-      cell: ({ row }) => <time dateTime={row.original.date} className="font-mono text-xs whitespace-nowrap text-faint">{shortDate(row.original.date)}</time>,
+      cell: ({ row }) => <time dateTime={row.original.date} className="tabular-nums text-xs whitespace-nowrap text-faint">{shortDate(row.original.date)}</time>,
     },
     {
       id: "payee", accessorKey: "payeeName", header: t("columns.payee"),
@@ -103,13 +149,13 @@ function columns(t: TransactionsT, kindLabel: (kind: Transaction["kind"]) => str
           <TransactionBadges row={row.original} />
         </span>
         <span className="mt-0.5 block text-xs text-faint lg:hidden">
-          <span className="font-mono sm:hidden">{shortDate(row.original.date)}, </span>
+          <span className="tabular-nums sm:hidden">{shortDate(row.original.date)}, </span>
           <span className="md:hidden">{categoryText(t, row.original)}, </span>
           {row.original.accountName}
         </span>
       </>,
     },
-    { id: "category", accessorKey: "categoryName", header: t("columns.category"), cell: ({ row }) => <CategoryChip row={row.original} /> },
+    { id: "category", accessorKey: "categoryName", header: t("columns.category"), cell: ({ row }) => <CategoryCell row={row.original} report={report} /> },
     {
       id: "account", accessorKey: "accountName", header: t("columns.account"),
       cell: ({ row }) => <span className="inline-flex items-center gap-1.5 text-muted-foreground">
@@ -125,14 +171,15 @@ function columns(t: TransactionsT, kindLabel: (kind: Transaction["kind"]) => str
   ];
 }
 
-function Summary({ query }: { query: RegisterQuery }) {
+const statistics = (query: RegisterQuery) => queryOptions({
+  queryKey: ["statistics", summaryQuery(query)],
+  queryFn: ({ signal }) => getStatistics(summaryQuery(query), { signal }),
+  placeholderData: keepPreviousData,
+});
+
+function Summary({ query, apply }: { query: RegisterQuery; apply: (changes: Partial<RegisterQuery>) => void }) {
   const t = useTranslations("transactions.summary");
-  const summary = summaryQuery(query);
-  const stats = useQuery({
-    queryKey: ["statistics", summary],
-    queryFn: ({ signal }) => getStatistics(summary, { signal }),
-    placeholderData: keepPreviousData,
-  });
+  const stats = useQuery(statistics(query));
   if (!stats.data) {
     // The register reports invalid filters, which fail here the same way.
     if (!stats.isError || stats.error instanceof ApiError && Object.keys(stats.error.fields).length > 0) return null;
@@ -146,28 +193,32 @@ function Summary({ query }: { query: RegisterQuery }) {
       detail: stats.data.refundEurCents > 0 ? t("afterRefunds", { amount: formatEURCents(stats.data.refundEurCents) }) : undefined,
     },
     { label: t("net"), value: formatEURCents(stats.data.netEurCents, { signed: true }) },
-    { label: t("transfers"), value: formatNumber(stats.data.transferCount), detail: t("notCounted") },
   ];
-  return <Card size="sm" className="gap-0 py-0">
+  return <Card size="sm" className="gap-3 px-4">
     <h2 className="sr-only">{t("heading")}</h2>
-    <dl className="grid grid-cols-2 sm:grid-cols-4">
-      {cells.map((cell, index) => <div key={cell.label}
-        className={cn("flex flex-col gap-0.5 px-3.5 py-2.5", index % 2 === 1 && "border-l", index > 1 && "max-sm:border-t", index === 2 && "sm:border-l")}>
+    <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+      {cells.map((cell) => <div key={cell.label} className="flex min-w-0 flex-col gap-0.5">
         <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          {cell.swatch && <span aria-hidden="true" className={cn("size-2 rounded-[2px]", cell.swatch)} />}{cell.label}
+          {cell.swatch && <span aria-hidden="true" className={cn("size-2 rounded-full", cell.swatch)} />}{cell.label}
         </dt>
-        <dd className="font-mono text-base font-medium tracking-tight">{cell.value}</dd>
-        {cell.detail && <dd className="truncate font-mono text-[0.6875rem] text-faint">{cell.detail}</dd>}
+        <dd className="truncate tabular-nums text-lg font-semibold tracking-tight">{cell.value}</dd>
+        {cell.detail && <dd className="truncate tabular-nums text-[0.6875rem] text-faint">{cell.detail}</dd>}
       </div>)}
     </dl>
-    {top.length > 0 && <CardFooter className="flex-wrap gap-x-4 gap-y-1 bg-transparent px-3.5 py-2 text-xs">
-      <h3 className="font-mono text-[0.625rem] tracking-wider text-faint uppercase">{t("topSpending")}</h3>
+    {top.length > 0 && <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1.5 text-xs">
+      <h3 className="mr-1 text-xs text-faint">{t("topSpending")}</h3>
       <ul className="contents">
-        {top.map((item) => <li key={item.categoryId ?? item.categoryName} className="text-muted-foreground">
-          {item.categoryName} <span className="font-mono text-foreground">{formatEURCents(item.spendingEurCents)}</span>
-        </li>)}
+        {top.map((item) => {
+          const label = <>{item.categoryName} <span className="tabular-nums font-medium text-foreground">{formatEURCents(item.spendingEurCents)}</span></>;
+          const chip = "rounded-full bg-muted px-2 py-0.5 text-muted-foreground";
+          return <li key={item.categoryId ?? item.categoryName} className={item.categoryId === null ? chip : "contents"}>
+            {item.categoryId === null ? label : <button type="button" aria-pressed={query.category === String(item.categoryId)}
+              className={cn(chip, "outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:bg-accent")}
+              onClick={() => apply({ category: String(item.categoryId), page: undefined })}>{label}</button>}
+          </li>;
+        })}
       </ul>
-    </CardFooter>}
+    </div>}
   </Card>;
 }
 
@@ -179,11 +230,22 @@ const registerPage = (query: RegisterQuery) => queryOptions({
   placeholderData: keepPreviousData,
 });
 
+const clearFilters: Partial<RegisterQuery> = Object.fromEntries(filterKeys.map((key) => [key, undefined]));
+const isFiltered = (query: RegisterQuery) => Object.values(summaryQuery(query)).some(Boolean);
+
 // invalidFields reads the filters the server rejected from a register error.
 const invalidFields = (error: Error | null) => error instanceof ApiError ? error.fields : {};
 
-function Filters({ query, accounts, categories, apply }: {
-  query: RegisterQuery; accounts: Account[]; categories: Entity[]; apply: (changes: Partial<RegisterQuery>) => void;
+// monthOf reads the YYYY-MM month a range covers exactly, or null when the
+// range is anything other than one whole calendar month.
+function monthOf(from: string | undefined, to: string | undefined): string | null {
+  if (!from || !/^\d{4}-\d{2}-01$/.test(from)) return null;
+  const month = from.slice(0, 7);
+  return to === lastDay(month) ? month : null;
+}
+
+function Filters({ query, accounts, categories, apply, timezone }: {
+  query: RegisterQuery; accounts: Account[]; categories: Entity[]; apply: (changes: Partial<RegisterQuery>) => void; timezone: string;
 }) {
   const t = useTranslations("transactions.filters");
   const kind = useTranslations("common.kinds");
@@ -210,9 +272,12 @@ function Filters({ query, accounts, categories, apply }: {
       <SelectCombobox id={`filter-${name}`} size="sm" options={options} {...invalid(name)} {...field}
         onChange={(value) => { field.onChange(value); void submit(); }} />} />;
   const error = (name: keyof FilterValues) => fields[name] && <FieldError id={`filter-${name}-error`} className="text-xs">{fields[name]}</FieldError>;
-  const filtered = Object.values(summaryQuery(query)).some(Boolean);
+  const filtered = isFiltered(query);
   const field = "w-auto shrink-0 gap-1";
-  return <form role="search" aria-label={t("label")} className="flex flex-wrap items-start gap-2 border-b px-3.5 py-2.5"
+  const thisMonth = todayIn(timezone).slice(0, 7);
+  const shown = monthOf(query.from, query.to);
+  const showMonth = (month: string) => apply({ from: `${month}-01`, to: lastDay(month), page: undefined });
+  return <form role="search" aria-label={t("label")} className="flex flex-wrap items-start gap-2 px-4 pt-4 pb-2"
     onSubmit={(event) => { event.preventDefault(); void submit(); }}>
     <Field className="w-full gap-1 sm:w-52 2xl:w-80">
       <FieldLabel htmlFor="filter-q" className="sr-only">{t("search")}</FieldLabel>
@@ -221,7 +286,6 @@ function Filters({ query, accounts, categories, apply }: {
         <InputGroupInput id="filter-q" type="search" maxLength={100} placeholder={t("searchPlaceholder")}
           aria-keyshortcuts="/" {...invalid("q")} {...form.register("q")} />
         <InputGroupAddon align="inline-end">
-          <Kbd className="max-md:hidden">/</Kbd>
           {/* Several fields block implicit submission, so Enter needs a submit button. */}
           <InputGroupButton type="submit" size="icon-xs" aria-label={t("apply")}><CornerDownLeft aria-hidden="true" /></InputGroupButton>
         </InputGroupAddon>
@@ -229,19 +293,27 @@ function Filters({ query, accounts, categories, apply }: {
       {error("q")}
     </Field>
     {/* Phones scroll the remaining filters sideways instead of stacking them. */}
-    <div className="flex items-start gap-2 max-sm:-mx-3.5 max-sm:w-[calc(100%+1.75rem)] max-sm:overflow-x-auto max-sm:px-3.5 max-sm:pb-0.5 sm:contents">
+    <div className="flex items-start gap-2 max-sm:-mx-4 max-sm:w-[calc(100%+2rem)] max-sm:overflow-x-auto max-sm:px-4 max-sm:pb-0.5 sm:contents">
       <Field className={field}>
         <InputGroup className="h-7 w-auto">
-          <InputGroupAddon><InputGroupText className="font-mono text-[0.6875rem] text-faint uppercase">{t("from")}</InputGroupText></InputGroupAddon>
+          <InputGroupAddon><InputGroupText className="text-xs text-faint">{t("from")}</InputGroupText></InputGroupAddon>
           <FieldLabel htmlFor="filter-from" className="sr-only">{t("from")}</FieldLabel>
-          <InputGroupInput id="filter-from" type="date" className="w-32 flex-none px-1 font-mono text-xs" {...invalid("from")} {...date("from")} />
-          <span aria-hidden="true" className="font-mono text-[0.6875rem] text-faint uppercase">{t("to")}</span>
+          <InputGroupInput id="filter-from" type="date" className="w-32 flex-none px-1 tabular-nums text-xs" {...invalid("from")} {...date("from")} />
+          <span aria-hidden="true" className="text-xs text-faint">{t("to")}</span>
           <FieldLabel htmlFor="filter-to" className="sr-only">{t("toLabel")}</FieldLabel>
-          <InputGroupInput id="filter-to" type="date" className="w-32 flex-none px-1 font-mono text-xs" {...invalid("to")} {...date("to")} />
+          <InputGroupInput id="filter-to" type="date" className="w-32 flex-none px-1 tabular-nums text-xs" {...invalid("to")} {...date("to")} />
         </InputGroup>
         {error("from")}
         {error("to")}
       </Field>
+      <ButtonGroup aria-label={t("month")} className="shrink-0">
+        <Button type="button" size="icon-sm" variant="outline" aria-label={t("previousMonth")}
+          onClick={() => showMonth(shiftMonth(shown ?? thisMonth, -1))}><ChevronLeft aria-hidden="true" /></Button>
+        <Button type="button" size="sm" variant="outline" aria-pressed={shown === thisMonth} className="aria-pressed:bg-accent"
+          onClick={() => showMonth(thisMonth)}>{t("thisMonth")}</Button>
+        <Button type="button" size="icon-sm" variant="outline" aria-label={t("nextMonth")}
+          onClick={() => showMonth(shiftMonth(shown ?? thisMonth, 1))}><ChevronRight aria-hidden="true" /></Button>
+      </ButtonGroup>
       <Field className={cn(field, "w-36")}>
         <FieldLabel htmlFor="filter-account" className="sr-only">{t("account")}</FieldLabel>
         {select("account", [{ value: "", label: t("allAccounts") },
@@ -259,7 +331,7 @@ function Filters({ query, accounts, categories, apply }: {
         {select("kind", [{ value: "", label: t("allTypes") }, ...kinds.map((value) => ({ value, label: kind(value) }))])}
         {error("kind")}
       </Field>
-      <Field className={cn(field, "w-36")}>
+      <Field className={cn(field, "w-44")}>
         <FieldLabel htmlFor="filter-review" className="sr-only">{t("review")}</FieldLabel>
         {select("review", [
           { value: "", label: t("anyReview") }, { value: "needs_review", label: t("needsReview") },
@@ -274,12 +346,27 @@ function Filters({ query, accounts, categories, apply }: {
         {t("oneImport")}<X data-icon="inline-end" aria-hidden="true" /><span className="sr-only">{t("showAllImports")}</span>
       </Button>}
       {filtered && <Button type="button" size="sm" variant="ghost" className="shrink-0 text-muted-foreground"
-        onClick={() => apply(Object.fromEntries(filterKeys.map((key) => [key, undefined])))}>{t("clearAll")}</Button>}
+        onClick={() => apply(clearFilters)}>{t("clearAll")}</Button>}
     </div>
   </form>;
 }
 
 type BulkValues = { categoryId: string; payee: string; accountId: string };
+
+// The bulk endpoint answers with a count only, so the cache takes the fields
+// whose outcome the request already fixes. A payee waits for the refetch
+// because the server may match the name to an existing payee.
+function patchBulk(client: QueryClient, input: BulkInput, accounts: Account[], categories: Entity[]) {
+  const ids = new Set(input.items.map((item) => item.id));
+  const category = categories.find((item) => item.id === input.categoryId);
+  const account = accounts.find((item) => item.id === input.accountId);
+  patchRegister(client, (row) => !ids.has(row.id) ? row : {
+    ...row,
+    ...category && { categoryId: category.id, categoryName: category.name },
+    ...account && { accountId: account.id, accountName: account.name },
+    ...input.reviewed && row.reviewStatus === "needs_review" && { reviewStatus: "confirmed" as const },
+  });
+}
 
 function BulkBar({ selected, accounts, categories, clear, report }: {
   selected: Transaction[]; accounts: Account[]; categories: Entity[]; clear: () => void; report: (message: string) => void;
@@ -288,9 +375,11 @@ function BulkBar({ selected, accounts, categories, clear, report }: {
   const client = useQueryClient();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const form = useForm<BulkValues>({ defaultValues: { categoryId: "", payee: "", accountId: "" } });
+  const [categoryId, payee, accountId] = useWatch({ control: form.control, name: ["categoryId", "payee", "accountId"] });
   const mutation = useMutation({
-    mutationFn: (input: Omit<BulkInput, "items">) => bulkTransactions({ ...input, items: selected.map(({ id, revision }) => ({ id, revision })) }),
+    mutationFn: bulkTransactions,
     onSuccess: (changed, input) => {
+      if (input.action === "update") patchBulk(client, input, accounts, categories);
       for (const key of ledgerQueries) void client.invalidateQueries({ queryKey: [key] });
       form.reset();
       setConfirmDelete(false);
@@ -299,26 +388,26 @@ function BulkBar({ selected, accounts, categories, clear, report }: {
     },
     onError: () => setConfirmDelete(false),
   });
-  const run = (input: Omit<BulkInput, "items">) => mutation.mutate(input);
+  const run = (input: Omit<BulkInput, "items">) => mutation.mutate({ ...input, items: selected.map(({ id, revision }) => ({ id, revision })) });
   const count = selected.length;
   return <section aria-label={t("label")}
-    className="flex flex-col gap-2 border-b bg-mark/5 px-3.5 py-2.5 shadow-[inset_2px_0_0_var(--color-mark)]">
+    className="mx-2 mb-1 flex flex-col gap-2 rounded-xl bg-mark/6 px-3 py-2.5">
     <div className="flex flex-wrap items-center gap-2">
-      <p className="mr-2 font-mono text-xs font-medium">{t.rich("selected", { count, n: (chunks) => <span className="text-mark">{chunks}</span> })}</p>
+      <p className="mr-2 tabular-nums text-xs font-medium">{t.rich("selected", { count, n: (chunks) => <span className="text-mark">{chunks}</span> })}</p>
       <form className="flex items-center" onSubmit={form.handleSubmit((values) => values.categoryId && run({ action: "update", categoryId: Number(values.categoryId) }))}>
         <label htmlFor="bulk-category" className="sr-only">{t("category")}</label>
         <ButtonGroup>
           <Controller control={form.control} name="categoryId" render={({ field }) =>
             <SelectCombobox id="bulk-category" size="sm" className="w-40" {...field} options={[{ value: "", label: t("setCategory") },
               ...categories.map((category) => ({ value: String(category.id), label: category.name }))]} />} />
-          <Button size="sm" type="submit" variant="outline" disabled={mutation.isPending}>{t("set")}</Button>
+          <Button size="sm" type="submit" variant="outline" disabled={mutation.isPending || !categoryId}>{t("set")}</Button>
         </ButtonGroup>
       </form>
-      <form className="flex items-center" onSubmit={form.handleSubmit((values) => run({ action: "update", payee: values.payee.trim() }))}>
+      <form className="flex items-center" onSubmit={form.handleSubmit((values) => values.payee.trim() && run({ action: "update", payee: values.payee.trim() }))}>
         <label htmlFor="bulk-payee" className="sr-only">{t("payee")}</label>
         <ButtonGroup>
           <Input id="bulk-payee" className="h-7 w-40" maxLength={100} placeholder={t("newPayee")} autoComplete="off" {...form.register("payee")} />
-          <Button size="sm" type="submit" variant="outline" disabled={mutation.isPending}>{t("set")}</Button>
+          <Button size="sm" type="submit" variant="outline" disabled={mutation.isPending || !payee.trim()}>{t("set")}</Button>
         </ButtonGroup>
       </form>
       <form className="flex items-center" onSubmit={form.handleSubmit((values) => values.accountId && run({ action: "update", accountId: Number(values.accountId) }))}>
@@ -328,7 +417,7 @@ function BulkBar({ selected, accounts, categories, clear, report }: {
             <SelectCombobox id="bulk-account" size="sm" className="w-40" {...field} options={[{ value: "", label: t("moveTo") },
               ...accounts.filter((account) => !account.archived && account.currency === "EUR")
                 .map((account) => ({ value: String(account.id), label: account.name }))]} />} />
-          <Button size="sm" type="submit" variant="outline" disabled={mutation.isPending}>{t("move")}</Button>
+          <Button size="sm" type="submit" variant="outline" disabled={mutation.isPending || !accountId}>{t("move")}</Button>
         </ButtonGroup>
       </form>
       <Button size="sm" variant="outline" disabled={mutation.isPending} onClick={() => run({ action: "update", reviewed: true })}>{t("markReviewed")}</Button>
@@ -338,7 +427,7 @@ function BulkBar({ selected, accounts, categories, clear, report }: {
         <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(false)}>{t("keep")}</Button>
       </span> : <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setConfirmDelete(true)}>{t("delete")}</Button>}
       <Button size="sm" variant="ghost" className="ml-auto text-muted-foreground" onClick={clear}>
-        {t("clear")}<Kbd className="max-md:hidden">Esc</Kbd>
+        {t("clear")}
       </Button>
     </div>
     <p className="text-xs text-faint">{t("help")}</p>
@@ -364,7 +453,7 @@ function Register({ query, apply, accounts, categories, edit, report, keyboard }
   const rows = page.data?.transactions ?? [];
   // Cell renderers are components, so they must keep their identity across
   // renders or every cell remounts and the focused row loses focus.
-  const columnDefs = useMemo(() => columns(t, kind, edit), [t, kind, edit]);
+  const columnDefs = useMemo(() => columns(t, kind, edit, report), [t, kind, edit, report]);
   const table = useTable({
     features, columns: columnDefs, data: rows,
     getRowId: (row) => String(row.id),
@@ -412,23 +501,39 @@ function Register({ query, apply, accounts, categories, edit, report, keyboard }
   useHotkey("]", onKey(() => turn(1)), options);
   useHotkey("Escape", onKey(() => setRowSelection({})), { enabled: keyboard && selected.length > 0, ignoreInputs: true });
 
-  if (page.isPending) return <div role="status" aria-label={t("register.loading")} className="flex flex-col gap-2 p-3.5">
+  // A change that shrinks the result, such as reviewing every row on the last
+  // page, can leave the address on a page that no longer exists.
+  const lastPage = page.data ? Math.max(1, Math.ceil(page.data.total / page.data.pageSize)) : 1;
+  const overshot = page.data !== undefined && !page.isPlaceholderData && rows.length === 0 && page.data.total > 0 && page.data.page > lastPage;
+  const showLastPage = useEffectEvent(() => apply({ page: lastPage > 1 ? String(lastPage) : undefined }));
+  useEffect(() => { if (overshot) showLastPage(); }, [overshot]);
+
+  if (page.isPending) return <div role="status" aria-label={t("register.loading")} className="flex flex-col gap-2 p-4">
     {Array.from({ length: 8 }, (_, index) => <Skeleton key={index} className="h-7" />)}
   </div>;
   if (page.isError) {
     const fields = Object.keys(invalidFields(page.error));
-    if (fields.length === 0) return <p role="alert" className="p-3.5 text-sm text-destructive">{page.error.message}</p>;
+    if (fields.length === 0) return <p role="alert" className="p-4 text-sm text-destructive">{page.error.message}</p>;
     // Sorting, paging, payee and import settings have no field to highlight.
     const hidden = fields.some((name) => !filterFields.has(name));
-    return <div role="alert" className="flex flex-wrap items-center gap-3 p-3.5 text-sm text-destructive">
+    return <div role="alert" className="flex flex-wrap items-center gap-3 p-4 text-sm text-destructive">
       <p>{hidden ? t("register.invalidAddress") : t("register.fixFilters")}</p>
-      {hidden && <Button variant="outline" size="sm" onClick={() => apply(Object.fromEntries(filterKeys.map((key) => [key, undefined])))}>{t("register.clearAll")}</Button>}
+      {hidden && <Button variant="outline" size="sm" onClick={() => apply(clearFilters)}>{t("register.clearAll")}</Button>}
     </div>;
   }
   const { total, pageSize } = page.data;
   const current = page.data.page;
   const pages = Math.max(1, Math.ceil(total / pageSize));
   if (total === 0) {
+    if (isFiltered(query)) return <Empty>
+      <EmptyHeader>
+        <EmptyTitle>{t("register.noMatchesTitle")}</EmptyTitle>
+        <EmptyDescription>{t("register.noMatchesBody")}</EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button variant="outline" size="sm" onClick={() => apply(clearFilters)}>{t("register.clearFilters")}</Button>
+      </EmptyContent>
+    </Empty>;
     return <Empty>
       <EmptyHeader>
         <EmptyTitle>{t("register.emptyTitle")}</EmptyTitle>
@@ -463,17 +568,12 @@ function Register({ query, apply, accounts, categories, edit, report, keyboard }
         </TableCell>)}
       </TableRow>)}</TableBody>
     </Table>
-    <CardFooter className="flex-wrap justify-between gap-3 bg-transparent px-3.5 py-2 text-xs text-muted-foreground">
-      <p className="font-mono text-faint">
+    <CardFooter className="flex-wrap justify-between gap-3 bg-transparent px-4 py-2 text-xs text-muted-foreground">
+      <p className="tabular-nums text-faint">
         {t.rich("register.range", {
           first: formatNumber(first), last: formatNumber(last), total: formatNumber(total),
           b: (chunks) => <span className="text-foreground">{chunks}</span>,
         })}
-      </p>
-      <p className="flex items-center gap-3 text-faint max-lg:hidden" aria-hidden="true">
-        <span className="flex items-center gap-1.5"><KbdGroup><Kbd>J</Kbd><Kbd>K</Kbd></KbdGroup>{t("register.move")}</span>
-        <span className="flex items-center gap-1.5"><Kbd>X</Kbd>{t("register.select")}</span>
-        <span className="flex items-center gap-1.5"><Kbd>O</Kbd>{t("register.open")}</span>
       </p>
       <nav aria-label={t("register.pages")} className="flex items-center gap-3">
         <span className="flex items-center gap-2">
@@ -482,7 +582,7 @@ function Register({ query, apply, accounts, categories, edit, report, keyboard }
             options={[25, 50, 100, 200].map((size) => ({ value: String(size), label: String(size) }))}
             onChange={(value) => apply({ pageSize: value, page: undefined })} />
         </span>
-        <span className="font-mono">{formatNumber(current)}/{formatNumber(pages)}</span>
+        <span className="tabular-nums">{formatNumber(current)}/{formatNumber(pages)}</span>
         <ButtonGroup>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -491,7 +591,7 @@ function Register({ query, apply, accounts, categories, edit, report, keyboard }
                 <ChevronLeft aria-hidden="true" />
               </Button>
             </TooltipTrigger>
-            <TooltipContent>{common("previous")} <Kbd>[</Kbd></TooltipContent>
+            <TooltipContent>{common("previous")}</TooltipContent>
           </Tooltip>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -500,7 +600,7 @@ function Register({ query, apply, accounts, categories, edit, report, keyboard }
                 <ChevronRight aria-hidden="true" />
               </Button>
             </TooltipTrigger>
-            <TooltipContent>{common("next")} <Kbd>]</Kbd></TooltipContent>
+            <TooltipContent>{common("next")}</TooltipContent>
           </Tooltip>
         </ButtonGroup>
       </nav>
@@ -540,6 +640,10 @@ export function Transactions() {
   const timezone = useSession().data?.user?.timezone ?? "Europe/Bratislava";
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: listAccounts });
   const categories = useQuery({ queryKey: ["categories"], queryFn: listCategories });
+  // The register and the totals load alongside accounts and categories
+  // instead of after them, and the components below reuse these entries.
+  usePrefetchQuery(registerPage(query));
+  usePrefetchQuery(statistics(query));
   const [chosen, setChosen] = useState<EditorTarget | null>(null);
   // Other pages open the editor through the address: new=1 records activity
   // and edit=ID opens a transaction. Closing the editor drops the request.
@@ -568,7 +672,7 @@ export function Transactions() {
     const next = { ...query, ...changes };
     router.replace(`${pathname}${registerSearch(next)}`, { scroll: false });
   };
-  if (accounts.isPending || categories.isPending) return <Skeleton role="status" aria-label={t("register.loading")} className="h-96 rounded-xl" />;
+  if (accounts.isPending || categories.isPending) return <Skeleton role="status" aria-label={t("register.loading")} className="h-96 rounded-2xl" />;
   if (accounts.isError) return <p role="alert" className="text-sm text-destructive">{accounts.error.message}</p>;
   if (categories.isError) return <p role="alert" className="text-sm text-destructive">{categories.error.message}</p>;
   const selectedAccount = query.account && /^\d+$/.test(query.account) ? Number(query.account) : undefined;
@@ -578,10 +682,10 @@ export function Transactions() {
     <p aria-live="polite" className="text-sm text-muted-foreground empty:hidden">{status}</p>
     {batch !== undefined && <ConfirmImport id={batch} report={(message) => setStatus(message)} />}
     {suggestion && <RuleOffer suggestion={suggestion} onDismiss={() => setSuggestion(null)} />}
-    <Summary query={query} />
+    <Summary query={query} apply={apply} />
     <Card size="sm" className="gap-0 py-0">
       <h2 className="sr-only">{t("heading")}</h2>
-      <Filters query={query} accounts={accounts.data} categories={categories.data} apply={apply} />
+      <Filters query={query} accounts={accounts.data} categories={categories.data} apply={apply} timezone={timezone} />
       <Register query={query} apply={apply} accounts={accounts.data} categories={categories.data}
         edit={edit} report={setStatus} keyboard={editor === null} />
     </Card>

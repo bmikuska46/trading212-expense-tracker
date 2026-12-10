@@ -34,6 +34,8 @@ const moments = dateFormat({ day: "numeric", month: "short", hour: "2-digit", mi
 
 const errorText = (error: unknown) => error instanceof Error ? error.message : translator()("common.errors.generic");
 
+type Asked = { chatId: number | null; question: string };
+
 function chatIdOf(value: string | null): number | null {
   const id = Number(value);
   return Number.isInteger(id) && id > 0 ? id : null;
@@ -48,7 +50,7 @@ export function Chat() {
   const chatId = chatIdOf(params.get("id"));
   const [historyOpen, setHistoryOpen] = useState(false);
   const [draft, setDraft] = useState("");
-  const [pending, setPending] = useState<string | null>(null);
+  const [pending, setPending] = useState<Asked | null>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLDivElement>(null);
 
@@ -57,19 +59,24 @@ export function Chat() {
   const integrations = useQuery({ queryKey: ["integrations"], queryFn: listIntegrations });
   const ready = integrations.data?.some((item) => item.provider === "typesafe" && item.configured) ?? false;
 
+  // The reply can arrive after the owner opened another chat, so the
+  // callbacks compare the chat it was asked in with the one open now.
+  const openChat = useRef(chatId);
+  useEffect(() => { openChat.current = chatId; }, [chatId]);
   const ask = useMutation({
-    mutationFn: (question: string) => chatId === null ? createChat(question) : askInChat(chatId, question),
-    onMutate: (question) => setPending(question),
-    onSuccess: ({ chat: summary, message }: ChatReply) => {
+    mutationFn: ({ chatId: id, question }: Asked) => id === null ? createChat(question) : askInChat(id, question),
+    onMutate: (asked) => setPending(asked),
+    onSuccess: ({ chat: summary, message }: ChatReply, asked) => {
       client.setQueryData<ChatDetail>(["chat", summary.id], (current) =>
         ({ ...summary, messages: [...(current?.messages ?? []), message] }));
       client.setQueryData<ChatList>(["chats"], (current) => current &&
         ({ ...current, chats: [summary, ...current.chats.filter((item) => item.id !== summary.id)] }));
-      if (chatId !== summary.id) router.replace(`/chat/?id=${summary.id}`, { scroll: false });
+      if (openChat.current === asked.chatId && asked.chatId !== summary.id) router.replace(`/chat/?id=${summary.id}`, { scroll: false });
     },
-    onError: (_error, question) => setDraft((current) => current || question),
+    onError: (_error, asked) => { if (openChat.current === asked.chatId) setDraft((current) => current || asked.question); },
     onSettled: () => setPending(null),
   });
+  const waiting = pending?.chatId === chatId ? pending.question : null;
 
   // A different chat starts with an empty composer and no old error.
   const { reset } = ask;
@@ -81,13 +88,13 @@ export function Chat() {
   const messages = chatId === null ? [] : chat.data?.messages ?? [];
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end", behavior: "smooth" });
-  }, [messages.length, pending]);
+  }, [messages.length, waiting]);
 
   const send = (text: string) => {
     const question = text.trim();
     if (!question || question.length > maxQuestion || ask.isPending) return;
     setDraft("");
-    ask.mutate(question);
+    ask.mutate({ chatId, question });
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -153,15 +160,15 @@ export function Chat() {
         <Skeleton className="ml-auto h-9 w-1/2" /><Skeleton className="h-24 w-full" />
       </div>}
 
-      {empty && !missing && !pending && <Welcome examples={chats.data?.examples ?? []} disabled={!ready || ask.isPending} onAsk={send} />}
+      {empty && !missing && !waiting && <Welcome examples={chats.data?.examples ?? []} disabled={!ready || ask.isPending} onAsk={send} />}
 
       <ol className="flex flex-col gap-4" aria-live="polite">
         {messages.map((message) => <li key={message.id} className="flex flex-col gap-2">
           <Question text={message.question} />
           <AnswerCard answer={message.answer} disabled={!ready || ask.isPending} onAsk={send} />
         </li>)}
-        {pending && <li className="flex flex-col gap-2">
-          <Question text={pending} />
+        {waiting && <li className="flex flex-col gap-2">
+          <Question text={waiting} />
           <Card className="flex-row items-center gap-2 px-4 py-3 text-sm text-muted-foreground">
             <Spinner aria-hidden="true" /><span role="status">{t("reading")}</span>
           </Card>
@@ -176,7 +183,7 @@ export function Chat() {
       <div ref={end} />
 
       <form noValidate onSubmit={submit}
-        className="sticky bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-10 flex items-end gap-2 rounded-xl border border-input bg-background/95 p-2 backdrop-blur md:bottom-[calc(var(--status-height)+0.75rem)]">
+        className="sticky bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-10 flex items-end gap-2 rounded-[1.375rem] bg-card/85 p-2 shadow-(--surface-shadow) ring-1 ring-foreground/5 backdrop-blur-xl backdrop-saturate-150 md:bottom-4">
         <label htmlFor="chat-question" className="sr-only">{t("question")}</label>
         <Textarea id="chat-question" ref={composer} value={draft} rows={1} maxLength={maxQuestion} disabled={!ready || missing}
           placeholder={ready ? t("placeholder") : t("placeholderOff")}
@@ -209,11 +216,11 @@ function Welcome({ examples, disabled, onAsk }: { examples: ChatList["examples"]
     </div>
     <div className="grid gap-4 sm:grid-cols-2">
       {examples.map((group) => <div key={group.title} className="flex flex-col gap-1.5">
-        <h3 className="font-mono text-[0.6875rem] font-medium tracking-wider text-faint uppercase">{group.title}</h3>
+        <h3 className="text-xs font-medium text-faint">{group.title}</h3>
         <ul className="flex flex-col gap-1">
           {group.questions.map((question) => <li key={question}>
             <button type="button" disabled={disabled} onClick={() => onAsk(question)}
-              className="w-full rounded-md border px-3 py-2 text-left text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50">
+              className="w-full rounded-xl bg-card px-3.5 py-2.5 text-left text-sm text-muted-foreground shadow-(--surface-shadow) transition-[color,transform] duration-150 hover:text-foreground active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50">
               {question}
             </button>
           </li>)}
@@ -277,7 +284,7 @@ function AnswerTable({ columns, rows }: { columns: ChatColumn[]; rows: Cell[][] 
           {columns.map((column, index) => {
             const value = row[index] ?? null;
             const width = column.bar && largest[index] > 0 && typeof value === "number" ? Math.abs(value) / largest[index] : 0;
-            return <TableCell key={column.label} className={cn(cellClass, "pl-4 last:pr-4", numeric(column) && "text-right font-mono tabular-nums",
+            return <TableCell key={column.label} className={cn(cellClass, "pl-4 last:pr-4", numeric(column) && "text-right tabular-nums",
               typeof value === "number" && value < 0 && column.kind === "money" && "text-spending")}>
               {column.bar
                 ? <span className="flex items-center justify-end gap-2">
@@ -312,7 +319,7 @@ function ChatHistory({ chats, loading, error, current }: {
         <Link href={`/chat/?id=${chat.id}`} aria-current={chat.id === current ? "page" : undefined}
           className="flex flex-col rounded-md py-1.5 pr-8 pl-2.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=page]:bg-muted aria-[current=page]:text-foreground">
           <span className="truncate">{chat.title}</span>
-          <span className="font-mono text-[0.6875rem] text-faint">{moments.format(new Date(chat.updatedAt))}</span>
+          <span className="tabular-nums text-[0.6875rem] text-faint">{moments.format(new Date(chat.updatedAt))}</span>
         </Link>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

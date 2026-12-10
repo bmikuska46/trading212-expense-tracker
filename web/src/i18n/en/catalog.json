@@ -59,7 +59,9 @@
     "empty": "No rules yet. After you correct a category, you can create one from the register.",
     "caption": "Missing payees and categories are created when a rule names them.",
     "active": "Active",
-    "footer": "A rule files new transactions from a payee under a category, for manual entries and imports. It never changes existing transactions, and it creates the payee or category if they are missing."
+    "footer": "A rule files new transactions from a payee under a category, for manual entries and imports. It never changes existing transactions, and it creates the payee or category if they are missing.",
+    "confirmDelete": "Delete this rule?",
+    "keep": "Keep"
   },
   "categories": {
     "loading": "Loading categories",

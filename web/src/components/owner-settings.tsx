@@ -50,8 +50,8 @@ function TimezoneForm({ user }: { user: User }) {
     onError: (failure) => setStatus(showServerErrors(failure, form.setError, ["timezone"])),
   });
   return <Card size="sm" className="gap-0 py-0">
-    <PanelHeader id="account-heading" title={t("account")} action={<span className="max-w-44 truncate font-mono">{user.email}</span>} />
-    <CardContent className={`flex flex-col gap-3 px-3.5 py-3 ${compactFields}`}>
+    <PanelHeader id="account-heading" title={t("account")} action={<span className="max-w-44 truncate tabular-nums">{user.email}</span>} />
+    <CardContent className={`flex flex-col gap-3 px-4 py-3 ${compactFields}`}>
       <LocaleField />
       <form noValidate aria-labelledby="account-heading" className={`flex flex-col gap-3 ${compactFields}`}
         onSubmit={form.handleSubmit((values) => { setStatus(""); mutation.mutate(values); })}>
@@ -97,7 +97,7 @@ export function Integrations() {
   if (!user) return null;
   return <section aria-labelledby="integrations-heading" className="flex min-w-0 flex-col gap-3">
     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-      <h2 id="integrations-heading" className="font-mono text-[0.6875rem] font-medium tracking-wider text-faint uppercase">{t("integrations")}</h2>
+      <h2 id="integrations-heading" className="text-xs font-medium text-faint">{t("integrations")}</h2>
       <p className="text-xs text-muted-foreground">{t("integrationsHint")}</p>
     </div>
     <IntegrationSettings email={user.email} owner={user.owner} />
