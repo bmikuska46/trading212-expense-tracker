@@ -219,3 +219,38 @@ func TestTypeSafeMigrationDropsTheOpenAIKey(t *testing.T) {
 		t.Fatal("the openai provider must no longer be accepted")
 	}
 }
+
+func TestUserActivityMigrationStartsFromStoredSessions(t *testing.T) {
+	store, _, _ := testStore(t)
+	ctx := context.Background()
+	for _, statement := range []string{"ALTER TABLE users DROP COLUMN last_login_at", "ALTER TABLE users DROP COLUMN last_seen_at",
+		"DELETE FROM schema_migrations WHERE version = 22"} {
+		execSQL(t, store, statement)
+	}
+	execSQL(t, store, "INSERT INTO users (id, email, password_hash) VALUES (2, 'active@example.com', 'hash'), (3, 'idle@example.com', 'hash')")
+	execSQL(t, store, `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES
+		(randomblob(32), 2, '2026-10-01T00:00:00Z', '2026-12-20T10:00:00Z'),
+		(randomblob(32), 2, '2026-10-14T19:00:00Z', '2026-11-13T19:00:00Z')`)
+
+	if err := applyMigrations(ctx, store.DB, migrationFiles(t)); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := store.DB.Query("SELECT id, ifnull(last_login_at, 'NULL'), ifnull(last_seen_at, 'NULL') FROM users WHERE id IN (2, 3) ORDER BY id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var id int
+		var login, seen string
+		if err := rows.Scan(&id, &login, &seen); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, fmt.Sprintf("%d %s %s", id, login, seen))
+	}
+	want := []string{"2 2026-10-14T19:00:00Z 2026-11-20T10:00:00Z", "3 NULL NULL"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("activity after migration:\n got %q\nwant %q", got, want)
+	}
+}

@@ -7,6 +7,7 @@ package dbgen
 
 import (
 	"context"
+	"database/sql"
 )
 
 const createOwner = `-- name: CreateOwner :exec
@@ -70,7 +71,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) er
 }
 
 const createUser = `-- name: CreateUser :one
-INSERT INTO users (email, password_hash, must_change_password) VALUES (?, ?, 1) RETURNING id, email, password_hash, must_change_password, created_at
+INSERT INTO users (email, password_hash, must_change_password) VALUES (?, ?, 1) RETURNING id, email, password_hash, must_change_password, created_at, last_login_at, last_seen_at
 `
 
 type CreateUserParams struct {
@@ -87,6 +88,8 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.PasswordHash,
 		&i.MustChangePassword,
 		&i.CreatedAt,
+		&i.LastLoginAt,
+		&i.LastSeenAt,
 	)
 	return i, err
 }
@@ -150,7 +153,7 @@ func (q *Queries) ExtendSession(ctx context.Context, arg ExtendSessionParams) er
 }
 
 const getSession = `-- name: GetSession :one
-SELECT sessions.expires_at, users.id AS user_id, users.email, users.must_change_password FROM sessions
+SELECT sessions.expires_at, users.id AS user_id, users.email, users.must_change_password, users.last_seen_at FROM sessions
 JOIN users ON users.id = sessions.user_id
 WHERE sessions.token_hash = ? AND sessions.expires_at > ?2
 `
@@ -165,6 +168,7 @@ type GetSessionRow struct {
 	UserID             int64
 	Email              string
 	MustChangePassword int64
+	LastSeenAt         sql.NullString
 }
 
 func (q *Queries) GetSession(ctx context.Context, arg GetSessionParams) (GetSessionRow, error) {
@@ -175,6 +179,7 @@ func (q *Queries) GetSession(ctx context.Context, arg GetSessionParams) (GetSess
 		&i.UserID,
 		&i.Email,
 		&i.MustChangePassword,
+		&i.LastSeenAt,
 	)
 	return i, err
 }
@@ -197,7 +202,7 @@ func (q *Queries) GetTaxPercents(ctx context.Context) (GetTaxPercentsRow, error)
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, email, password_hash, must_change_password, created_at FROM users WHERE id = ?
+SELECT id, email, password_hash, must_change_password, created_at, last_login_at, last_seen_at FROM users WHERE id = ?
 `
 
 func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
@@ -209,12 +214,14 @@ func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
 		&i.PasswordHash,
 		&i.MustChangePassword,
 		&i.CreatedAt,
+		&i.LastLoginAt,
+		&i.LastSeenAt,
 	)
 	return i, err
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, email, password_hash, must_change_password, created_at FROM users WHERE email = ?
+SELECT id, email, password_hash, must_change_password, created_at, last_login_at, last_seen_at FROM users WHERE email = ?
 `
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error) {
@@ -226,6 +233,8 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.PasswordHash,
 		&i.MustChangePassword,
 		&i.CreatedAt,
+		&i.LastLoginAt,
+		&i.LastSeenAt,
 	)
 	return i, err
 }
@@ -283,7 +292,7 @@ func (q *Queries) ListUserSessions(ctx context.Context, arg ListUserSessionsPara
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT id, email, password_hash, must_change_password, created_at FROM users ORDER BY id
+SELECT id, email, password_hash, must_change_password, created_at, last_login_at, last_seen_at FROM users ORDER BY id
 `
 
 func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
@@ -301,6 +310,8 @@ func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 			&i.PasswordHash,
 			&i.MustChangePassword,
 			&i.CreatedAt,
+			&i.LastLoginAt,
+			&i.LastSeenAt,
 		); err != nil {
 			return nil, err
 		}
@@ -325,6 +336,34 @@ func (q *Queries) OwnerExists(ctx context.Context) (int64, error) {
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const recordLogin = `-- name: RecordLogin :exec
+UPDATE users SET last_login_at = ?1, last_seen_at = ?1 WHERE id = ?2
+`
+
+type RecordLoginParams struct {
+	Now sql.NullString
+	ID  int64
+}
+
+func (q *Queries) RecordLogin(ctx context.Context, arg RecordLoginParams) error {
+	_, err := q.db.ExecContext(ctx, recordLogin, arg.Now, arg.ID)
+	return err
+}
+
+const recordSeen = `-- name: RecordSeen :exec
+UPDATE users SET last_seen_at = ? WHERE id = ?
+`
+
+type RecordSeenParams struct {
+	LastSeenAt sql.NullString
+	ID         int64
+}
+
+func (q *Queries) RecordSeen(ctx context.Context, arg RecordSeenParams) error {
+	_, err := q.db.ExecContext(ctx, recordSeen, arg.LastSeenAt, arg.ID)
+	return err
 }
 
 const setUserPassword = `-- name: SetUserPassword :exec

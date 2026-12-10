@@ -92,17 +92,18 @@ type snapshot struct {
 }
 
 // snapshotAt is the latest snapshot on or before the date, or the latest
-// overall for an empty date. earliest picks the first one on or after it.
+// overall for an empty date. earliest picks the first one on or after it,
+// or the first overall for an empty date.
 func (r *run) snapshotAt(date string, earliest bool) (snapshot, bool, error) {
 	query := `SELECT id, fetched_at, currency, total_value_minor, investments_value_minor, cost_basis_minor, unrealized_minor,
         realized_minor, cash_available_minor + cash_in_pies_minor + cash_reserved_minor FROM investing_snapshots`
 	var args []any
 	switch {
-	case date == "":
-		query += ` ORDER BY fetched_at DESC LIMIT 1`
 	case earliest:
 		query += ` WHERE substr(fetched_at, 1, 10) >= ? ORDER BY fetched_at LIMIT 1`
 		args = append(args, date)
+	case date == "":
+		query += ` ORDER BY fetched_at DESC LIMIT 1`
 	default:
 		query += ` WHERE substr(fetched_at, 1, 10) <= ? ORDER BY fetched_at DESC LIMIT 1`
 		args = append(args, date)

@@ -112,7 +112,7 @@ func Open(ctx context.Context, path, keyFile string) (*Store, error) {
 	uri := url.URL{Scheme: "file", Path: absolute}
 	// SQLCipher applies the URI key before the driver's startup PRAGMAs read the schema.
 	// Keep this private DSN in memory. Never log it or include it in errors.
-	parameters := url.Values{"mode": {"rwc"}, "_busy_timeout": {"5000"}, "_txlock": {"immediate"}, "key": {"x'" + key + "'"}}
+	parameters := url.Values{"mode": {"rwc"}, "_busy_timeout": {"15000"}, "_txlock": {"immediate"}, "key": {"x'" + key + "'"}}
 	uri.RawQuery = parameters.Encode()
 	sqlite := &sqlite3.SQLiteDriver{ConnectHook: func(conn *sqlite3.SQLiteConn) error {
 		version, err := cipherVersion(conn)
@@ -140,22 +140,36 @@ func Open(ctx context.Context, path, keyFile string) (*Store, error) {
 			"PRAGMA cipher_memory_security = ON", "PRAGMA temp_store = MEMORY",
 			"PRAGMA foreign_keys = ON", "PRAGMA recursive_triggers = ON",
 			"PRAGMA secure_delete = ON", "PRAGMA journal_mode = WAL",
+			"PRAGMA synchronous = NORMAL",
 		} {
 			if _, err := conn.Exec(statement, nil); err != nil {
 				return safeError("cannot configure encrypted database")
 			}
 		}
+		// SQLite's lower() folds ASCII only, so Slovak notes need Go's folding.
+		if err := conn.RegisterFunc("unicode_lower", unicodeLower, true); err != nil {
+			return safeError("cannot configure encrypted database")
+		}
 		return nil
 	}}
 	db := sql.OpenDB(&connector{dsn: uri.String(), sqlite: sqlite})
-	db.SetMaxOpenConns(1)
-	db.SetMaxIdleConns(1)
+	// WAL lets readers run beside the one writer. Writers still take turns
+	// through BEGIN IMMEDIATE and the busy timeout.
+	db.SetMaxOpenConns(4)
+	db.SetMaxIdleConns(4)
 	store := &Store{DB: db, Queries: dbgen.New(db), Path: absolute, KeyFile: keyFile}
 	if err := store.initialize(ctx); err != nil {
 		db.Close()
 		return nil, err
 	}
 	return store, nil
+}
+
+func unicodeLower(value any) any {
+	if text, ok := value.(string); ok {
+		return strings.ToLower(text)
+	}
+	return value
 }
 
 func cipherVersion(conn *sqlite3.SQLiteConn) (string, error) {

@@ -453,4 +453,6 @@ type User struct {
 	PasswordHash       string
 	MustChangePassword int64
 	CreatedAt          string
+	LastLoginAt        sql.NullString
+	LastSeenAt         sql.NullString
 }

@@ -4,7 +4,11 @@ SELECT timezone FROM owner WHERE id = 1;
 -- name: EnsureMonthlyJob :exec
 INSERT INTO scheduled_jobs (kind, source_account_id, period_key, timezone, period_start_utc, period_end_utc, next_attempt_at)
 VALUES ('monthly_import', ?, ?, ?, ?, ?, ?)
-ON CONFLICT DO NOTHING;
+ON CONFLICT (kind, source_account_id, period_key) WHERE kind = 'monthly_import' DO UPDATE SET state = 'pending',
+    report_id = NULL, report_status = NULL, report_requested_at = NULL, report_from = NULL, report_to = NULL,
+    batch_id = NULL, retry_count = 0, next_attempt_at = excluded.next_attempt_at, last_error_code = NULL,
+    last_error_detail = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+WHERE scheduled_jobs.state = 'canceled';
 
 -- name: GetScheduledJob :one
 SELECT * FROM scheduled_jobs WHERE id = ?;
@@ -24,7 +28,7 @@ ORDER BY period_key LIMIT 1;
 -- name: ListPartialMonthlyJobs :many
 SELECT * FROM scheduled_jobs
 WHERE kind = 'monthly_import' AND source_account_id = ? AND period_key >= ? AND (
-    (state = 'completed' AND (report_to IS NULL OR report_to < period_end_utc)) OR
+    (state = 'completed' AND (report_to IS NULL OR report_to < period_end_utc OR period_end_utc > sqlc.arg(settling_since))) OR
     (state = 'failed' AND coalesce(last_error_code, '') != 'needs_attention'));
 
 -- name: ListMonthlyJobs :many
@@ -113,9 +117,14 @@ AND NOT EXISTS (SELECT 1 FROM notification_events WHERE notification_events.batc
 
 -- Rows the owner excluded or corrected in a committed import into the account.
 -- A rerun requests the month from its start, so it leaves these out instead
--- of asking about them again.
+-- of asking about them again. The ID column identifies a row, because
+-- Trading 212 may describe the same transaction differently later; a row
+-- without an ID is matched by its whole record.
 -- name: HandledReportRows :many
-SELECT DISTINCT staging_rows.raw_record_json FROM staging_rows
+SELECT DISTINCT staging_rows.raw_record_json,
+    CAST(coalesce(json_extract(staging_rows.raw_record_json, '$[' || (SELECT min(key) FROM json_each(import_batches.header_json)
+        WHERE value = 'ID') || ']'), '') AS TEXT) AS report_id
+FROM staging_rows
 JOIN import_batches ON import_batches.id = staging_rows.batch_id
 WHERE import_batches.source_account_id = ? AND import_batches.status = 'committed' AND
     (staging_rows.excluded_by_owner = 1 OR staging_rows.corrected_record_json IS NOT NULL);

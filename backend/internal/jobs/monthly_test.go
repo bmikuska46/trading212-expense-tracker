@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -186,6 +187,7 @@ type monthlyHarness struct {
 	now     time.Time
 	job     *Monthly
 	account int64
+	rates   *rates.Client
 }
 
 func openStore(t *testing.T) *database.Store {
@@ -223,6 +225,9 @@ func newMonthlyHarness(t *testing.T, earliest string) *monthlyHarness {
 func (h *monthlyHarness) restart() {
 	pipeline := imports.New(h.store)
 	pipeline.Now = func() time.Time { return h.now }
+	if h.rates != nil {
+		pipeline.Rates = h.rates
+	}
 	h.job = NewMonthly(h.store, h.client, pipeline)
 	h.job.Now = func() time.Time { return h.now }
 	if err := h.store.Queries.AbandonMonthlyAttempts(context.Background(), stamp(h.now)); err != nil {
@@ -348,7 +353,7 @@ func TestReportRowsFilterHalfOpenRange(t *testing.T) {
 		"Deposit,2026-10-31 22:59:59,last,1.00,EUR\n" +
 		"Deposit,2026-10-31 23:00:00,after,1.00,EUR\n" +
 		"Deposit,not a time,unreadable,1.00,EUR\n"
-	filtered, count, err := reportRows([]byte(report), start, end, nil)
+	filtered, count, err := reportRows([]byte(report), start, end, handledRows{})
 	if err != nil || count != 5 {
 		t.Fatalf("count = %d, %v", count, err)
 	}
@@ -515,7 +520,8 @@ func TestMonthlyImportSyncsDaily(t *testing.T) {
 		t.Fatalf("batch = %+v, %v", batch, err)
 	}
 
-	// Each day only the days since the last sync are requested.
+	// Each day the days since the last sync are requested, along with the
+	// days before them in which a card payment may still settle.
 	h.run(at("2026-08-03", 1, 0), at("2026-08-03", 2, 0))
 	if job := h.monthJob("2026-08"); job.State != stateCompleted || job.ReportTo.String != "2026-08-02T22:00:00Z" {
 		t.Fatalf("job = %+v", job)
@@ -526,7 +532,8 @@ func TestMonthlyImportSyncsDaily(t *testing.T) {
 		t.Fatalf("ids = %v", ids)
 	}
 
-	// On the 1st the month is synced through its end and then left alone.
+	// On the 1st the month is synced through its end, and then only its
+	// last days are read again while their payments settle.
 	h.run(at("2026-09-01", 1, 0), at("2026-09-01", 2, 0))
 	if job := h.monthJob("2026-08"); job.State != stateCompleted || job.ReportTo.String != job.PeriodEndUtc.String {
 		t.Fatalf("job = %+v", job)
@@ -537,20 +544,19 @@ func TestMonthlyImportSyncsDaily(t *testing.T) {
 	h.run(at("2026-09-02", 1, 0), at("2026-09-03", 2, 0))
 	want := []string{
 		"2026-07-31T21:00:00Z 2026-08-01T23:00:00Z",
-		"2026-08-01T21:00:00Z 2026-08-02T23:00:00Z",
-		"2026-08-02T21:00:00Z 2026-08-05T23:00:00Z",
-		"2026-08-05T21:00:00Z 2026-08-31T23:00:00Z",
+		"2026-07-31T21:00:00Z 2026-08-02T23:00:00Z",
+		"2026-07-31T21:00:00Z 2026-08-05T23:00:00Z",
+		"2026-07-31T21:00:00Z 2026-08-31T23:00:00Z",
+		"2026-08-21T21:00:00Z 2026-08-31T23:00:00Z",
 		"2026-08-31T21:00:00Z 2026-09-01T23:00:00Z",
-		"2026-09-01T21:00:00Z 2026-09-02T23:00:00Z",
+		"2026-08-21T21:00:00Z 2026-08-31T23:00:00Z",
+		"2026-08-31T21:00:00Z 2026-09-02T23:00:00Z",
 	}
 	if got := posts(); !slices.Equal(got, want) {
 		t.Fatalf("requests = %v", got)
 	}
 	if h.count("SELECT count(*) FROM notification_events") != 0 {
 		t.Fatal("a daily sync notified")
-	}
-	if dupes := h.count("SELECT coalesce(sum(duplicate_count), 0) FROM import_batches"); dupes != 0 {
-		t.Fatalf("daily syncs staged %d duplicates", dupes)
 	}
 	// Only the syncs that added transactions keep a batch.
 	if batches := h.count("SELECT count(*) FROM import_batches WHERE inserted_count > 0"); batches != 4 ||
@@ -559,6 +565,42 @@ func TestMonthlyImportSyncsDaily(t *testing.T) {
 	}
 	if job := h.monthJob("2026-08"); h.count("SELECT inserted_count FROM import_batches WHERE id = ?", job.BatchID.Int64) != 1 {
 		t.Fatalf("august points at batch %d", job.BatchID.Int64)
+	}
+}
+
+// Trading 212 exports a card payment only once it settles, days after the
+// purchase, under the time of the purchase.
+func TestDailySyncImportsPaymentsThatSettleLate(t *testing.T) {
+	h := newMonthlyHarness(t, "2026-08")
+	h.fake.status = integrations.ReportFinished
+	header := "Action,Time (UTC),Notes,ID,Total,Currency (Total),Merchant name,Merchant category\n"
+	h.fake.csv = header
+	h.run(at("2026-08-02", 1, 0), at("2026-08-02", 2, 0))
+
+	h.fake.csv += "Card debit,2026-08-01 10:00:00,,t212-early,-9.00,EUR,Example Bistro,RESTAURANTS\n"
+	h.run(at("2026-08-04", 1, 0), at("2026-08-04", 2, 0))
+	if ids := h.externalIDs(); !slices.Equal(ids, []string{"t212-early"}) {
+		t.Fatalf("ids = %v", ids)
+	}
+
+	// A payment from the last evening of the month settles after it ends.
+	h.run(at("2026-09-01", 1, 0), at("2026-09-01", 2, 0))
+	h.fake.csv += "Card debit,2026-08-31 18:00:00,,t212-month-end,-4.00,EUR,Late Shop,RETAIL_STORES\n"
+	h.run(at("2026-09-04", 1, 0), at("2026-09-04", 2, 0))
+	if ids := h.externalIDs(); !slices.Equal(ids, []string{"t212-early", "t212-month-end"}) {
+		t.Fatalf("ids = %v", ids)
+	}
+	if dupes := h.count("SELECT coalesce(sum(duplicate_count), 0) FROM import_batches WHERE inserted_count = 0"); dupes != 0 ||
+		h.count("SELECT count(*) FROM notification_events") != 0 {
+		t.Fatalf("duplicate-only batches kept %d rows", dupes)
+	}
+
+	// Once every payment of the month has settled, it is left alone.
+	h.run(at("2026-09-11", 1, 0), at("2026-09-11", 2, 0))
+	last := h.monthJob("2026-08").ReportID
+	h.run(at("2026-09-12", 1, 0), at("2026-09-12", 2, 0))
+	if job := h.monthJob("2026-08"); job.ReportID != last || job.State != stateCompleted {
+		t.Fatalf("august = %+v", job)
 	}
 }
 
@@ -896,5 +938,116 @@ func TestMonthlyCatchUpRespectsRateLimits(t *testing.T) {
 	jobs, err := h.store.Queries.ListMonthlyJobs(context.Background(), 10)
 	if err != nil || len(jobs) != 3 || jobs[2].PeriodKey != "2026-06" {
 		t.Fatalf("jobs = %+v, %v", jobs, err)
+	}
+}
+
+func TestCanceledMonthReopensWhenItIsDueAgain(t *testing.T) {
+	h := newMonthlyHarness(t, "2026-08")
+	h.step(at("2026-09-01", 1, 0))
+	if job := h.monthJob("2026-08"); job.State != statePolling {
+		t.Fatalf("job = %+v", job)
+	}
+	setEarliest := func(period string) {
+		if _, err := h.store.DB.Exec("UPDATE integrations SET earliest_automatic_period = ? WHERE provider = 'trading212'", period); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setEarliest("2026-09")
+	h.step(at("2026-09-01", 1, 1))
+	if job := h.monthJob("2026-08"); job.State != stateCanceled {
+		t.Fatalf("a month before the earliest period must be canceled: %+v", job)
+	}
+
+	setEarliest("2026-08")
+	h.fake.setStatus(integrations.ReportFinished)
+	h.settle(h.settle(at("2026-09-01", 1, 2)))
+	job := h.monthJob("2026-08")
+	if job.State != stateCompleted || job.LastErrorCode.Valid {
+		t.Fatalf("August is due again and must sync: %+v", job)
+	}
+	if ids := h.externalIDs(); !slices.Equal(ids, []string{"t212-deposit", "t212-first", "t212-last"}) {
+		t.Fatalf("ids = %v", ids)
+	}
+}
+
+func TestRerunSkipsHandledRowsByIDWhenTheReportChanges(t *testing.T) {
+	h := newMonthlyHarness(t, "2026-08")
+	ctx := context.Background()
+	h.fake.status = integrations.ReportFinished
+	h.fake.csv = augustReport + "Unknown action,2026-08-01 10:00:00,,t212-unmapped,-5.00,EUR,Shop,RETAIL_STORES\n"
+	h.run(at("2026-08-02", 1, 0), at("2026-08-02", 2, 0))
+	job := h.monthJob("2026-08")
+	if job.State != stateFailed || job.LastErrorCode.String != "needs_attention" {
+		t.Fatalf("job = %+v", job)
+	}
+	pipeline := imports.New(h.store)
+	var row int64
+	if err := h.store.DB.QueryRow("SELECT row_number FROM staging_rows WHERE batch_id = ? AND raw_record_json LIKE '%t212-unmapped%'",
+		job.BatchID.Int64).Scan(&row); err != nil {
+		t.Fatal(err)
+	}
+	if err := pipeline.CorrectRow(ctx, job.BatchID.Int64, row, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := pipeline.Validate(ctx, job.BatchID.Int64, rates.Location); err != nil {
+		t.Fatal(err)
+	}
+	if err := pipeline.CommitReviewed(ctx, job.BatchID.Int64, rates.Location); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.Queries.CompleteJobsForBatch(ctx, job.BatchID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Trading 212 now describes the same transaction differently.
+	h.fake.csv = augustReport + "Unknown action,2026-08-01 10:00:00,,t212-unmapped,-5.00,EUR,Shop,GENERAL_RETAIL\n"
+	h.now = at("2026-08-03", 9, 0)
+	if started, err := Rerun(ctx, h.store.Queries, h.account, "2026-08", h.now); err != nil || !started {
+		t.Fatalf("rerun = %v, %v", started, err)
+	}
+	h.run(h.now, at("2026-08-03", 10, 0))
+	if synced := h.monthJob("2026-08"); synced.State != stateCompleted {
+		t.Fatalf("the row the owner excluded came back: %+v", synced)
+	}
+	if ids := h.externalIDs(); !slices.Equal(ids, []string{"t212-first"}) {
+		t.Fatalf("ids = %v", ids)
+	}
+}
+
+func TestRateOutageRetriesInsteadOfAskingTheOwner(t *testing.T) {
+	h := newMonthlyHarness(t, "2026-08")
+	var available atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !available.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		fmt.Fprint(w, `[{"date":"2026-08-05","base":"EUR","quote":"USD","rate":1.0842}]`)
+	}))
+	t.Cleanup(server.Close)
+	h.rates = &rates.Client{HTTP: server.Client(), URL: server.URL + "/v2/rates"}
+	h.restart()
+	h.fake.status = integrations.ReportFinished
+	h.fake.csv = augustReport + "Card debit,2026-08-05 10:00:00,,t212-usd,-10.00,USD,Shop,RETAIL_STORES\n"
+
+	h.run(at("2026-08-06", 1, 0), at("2026-08-06", 1, 3))
+	job := h.monthJob("2026-08")
+	if job.State == stateFailed || job.LastErrorCode.String != "rates_unavailable" {
+		t.Fatalf("a rate outage must be retried: %+v", job)
+	}
+	if events := h.count("SELECT count(*) FROM notification_events"); events != 0 {
+		t.Fatalf("the owner was notified about a rate outage: %d events", events)
+	}
+
+	available.Store(true)
+	h.run(at("2026-08-06", 1, 3), at("2026-08-06", 3, 0))
+	if job := h.monthJob("2026-08"); job.State != stateCompleted {
+		t.Fatalf("job = %+v", job)
+	}
+	if ids := h.externalIDs(); !slices.Contains(ids, "t212-usd") {
+		t.Fatalf("ids = %v", ids)
+	}
+	if events := h.count("SELECT count(*) FROM notification_events"); events != 0 {
+		t.Fatalf("events = %d", events)
 	}
 }

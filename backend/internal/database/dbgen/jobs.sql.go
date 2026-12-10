@@ -132,7 +132,11 @@ func (q *Queries) DetachJobBatch(ctx context.Context, batchID sql.NullInt64) err
 const ensureMonthlyJob = `-- name: EnsureMonthlyJob :exec
 INSERT INTO scheduled_jobs (kind, source_account_id, period_key, timezone, period_start_utc, period_end_utc, next_attempt_at)
 VALUES ('monthly_import', ?, ?, ?, ?, ?, ?)
-ON CONFLICT DO NOTHING
+ON CONFLICT (kind, source_account_id, period_key) WHERE kind = 'monthly_import' DO UPDATE SET state = 'pending',
+    report_id = NULL, report_status = NULL, report_requested_at = NULL, report_from = NULL, report_to = NULL,
+    batch_id = NULL, retry_count = 0, next_attempt_at = excluded.next_attempt_at, last_error_code = NULL,
+    last_error_detail = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+WHERE scheduled_jobs.state = 'canceled'
 `
 
 type EnsureMonthlyJobParams struct {
@@ -239,28 +243,38 @@ func (q *Queries) GetScheduledJob(ctx context.Context, id int64) (ScheduledJob, 
 }
 
 const handledReportRows = `-- name: HandledReportRows :many
-SELECT DISTINCT staging_rows.raw_record_json FROM staging_rows
+SELECT DISTINCT staging_rows.raw_record_json,
+    CAST(coalesce(json_extract(staging_rows.raw_record_json, '$[' || (SELECT min(key) FROM json_each(import_batches.header_json)
+        WHERE value = 'ID') || ']'), '') AS TEXT) AS report_id
+FROM staging_rows
 JOIN import_batches ON import_batches.id = staging_rows.batch_id
 WHERE import_batches.source_account_id = ? AND import_batches.status = 'committed' AND
     (staging_rows.excluded_by_owner = 1 OR staging_rows.corrected_record_json IS NOT NULL)
 `
 
+type HandledReportRowsRow struct {
+	RawRecordJson string
+	ReportID      string
+}
+
 // Rows the owner excluded or corrected in a committed import into the account.
 // A rerun requests the month from its start, so it leaves these out instead
-// of asking about them again.
-func (q *Queries) HandledReportRows(ctx context.Context, sourceAccountID int64) ([]string, error) {
+// of asking about them again. The ID column identifies a row, because
+// Trading 212 may describe the same transaction differently later; a row
+// without an ID is matched by its whole record.
+func (q *Queries) HandledReportRows(ctx context.Context, sourceAccountID int64) ([]HandledReportRowsRow, error) {
 	rows, err := q.db.QueryContext(ctx, handledReportRows, sourceAccountID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []string{}
+	items := []HandledReportRowsRow{}
 	for rows.Next() {
-		var raw_record_json string
-		if err := rows.Scan(&raw_record_json); err != nil {
+		var i HandledReportRowsRow
+		if err := rows.Scan(&i.RawRecordJson, &i.ReportID); err != nil {
 			return nil, err
 		}
-		items = append(items, raw_record_json)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -419,20 +433,21 @@ func (q *Queries) ListMonthlyJobs(ctx context.Context, pageSize int64) ([]Schedu
 const listPartialMonthlyJobs = `-- name: ListPartialMonthlyJobs :many
 SELECT id, kind, source_account_id, period_key, timezone, period_start_utc, period_end_utc, state, report_id, report_status, batch_id, attempt_count, next_attempt_at, last_error_code, last_error_detail, created_at, updated_at, retry_count, report_requested_at, report_to, report_from FROM scheduled_jobs
 WHERE kind = 'monthly_import' AND source_account_id = ? AND period_key >= ? AND (
-    (state = 'completed' AND (report_to IS NULL OR report_to < period_end_utc)) OR
+    (state = 'completed' AND (report_to IS NULL OR report_to < period_end_utc OR period_end_utc > ?3)) OR
     (state = 'failed' AND coalesce(last_error_code, '') != 'needs_attention'))
 `
 
 type ListPartialMonthlyJobsParams struct {
 	SourceAccountID sql.NullInt64
 	PeriodKey       string
+	SettlingSince   sql.NullString
 }
 
 // Completed months that are not imported through their end yet are synced
 // again every day, and failed months are tried again. A month that waits for
 // the owner to commit its batch is left to them.
 func (q *Queries) ListPartialMonthlyJobs(ctx context.Context, arg ListPartialMonthlyJobsParams) ([]ScheduledJob, error) {
-	rows, err := q.db.QueryContext(ctx, listPartialMonthlyJobs, arg.SourceAccountID, arg.PeriodKey)
+	rows, err := q.db.QueryContext(ctx, listPartialMonthlyJobs, arg.SourceAccountID, arg.PeriodKey, arg.SettlingSince)
 	if err != nil {
 		return nil, err
 	}

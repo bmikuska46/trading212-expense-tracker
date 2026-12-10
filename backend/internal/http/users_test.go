@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -172,4 +173,54 @@ func TestMembersShareTypeSafeAndResend(t *testing.T) {
 			t.Fatal("the member's Trading 212 key leaked into the owner's ledger")
 		}
 	}
+}
+
+func TestUsersRecordLastLoginAndActivity(t *testing.T) {
+	now := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	app := newTestApp(t, Options{Now: func() time.Time { return now }})
+	owner := app.setup()
+	if response := app.request("POST", "/api/users", map[string]string{"email": memberEmail, "password": memberTemporary}, owner); response.Code != http.StatusCreated {
+		t.Fatalf("create user: %d %s", response.Code, response.Body)
+	}
+	activity := func() map[string][2]string {
+		t.Helper()
+		response := app.request("GET", "/api/users", nil, owner)
+		if response.Code != http.StatusOK {
+			t.Fatalf("list users: %d %s", response.Code, response.Body)
+		}
+		got := map[string][2]string{}
+		for _, user := range decode[struct{ Users []userEntry }](t, response).Users {
+			text := func(value *string) string {
+				if value == nil {
+					return "never"
+				}
+				return *value
+			}
+			got[user.Email] = [2]string{text(user.LastLoginAt), text(user.LastSeenAt)}
+		}
+		return got
+	}
+	expect := func(step string, want map[string][2]string) {
+		t.Helper()
+		if got := activity(); !maps.Equal(got, want) {
+			t.Fatalf("%s:\n got %v\nwant %v", step, got, want)
+		}
+	}
+
+	expect("after setup", map[string][2]string{
+		ownerEmail:  {"2026-12-01T08:00:00Z", "2026-12-01T08:00:00Z"},
+		memberEmail: {"never", "never"},
+	})
+	now = now.Add(time.Hour)
+	app.signIn(memberEmail, memberTemporary)
+	now = now.Add(2 * time.Minute)
+	expect("member signed in, owner active again", map[string][2]string{
+		ownerEmail:  {"2026-12-01T08:00:00Z", "2026-12-01T09:02:00Z"},
+		memberEmail: {"2026-12-01T09:00:00Z", "2026-12-01T09:00:00Z"},
+	})
+	now = now.Add(4 * time.Minute)
+	expect("activity within five minutes is not written", map[string][2]string{
+		ownerEmail:  {"2026-12-01T08:00:00Z", "2026-12-01T09:02:00Z"},
+		memberEmail: {"2026-12-01T09:00:00Z", "2026-12-01T09:00:00Z"},
+	})
 }

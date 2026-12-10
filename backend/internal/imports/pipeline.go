@@ -77,6 +77,27 @@ var (
 type ListedError struct {
 	Row     int64  `json:"row"`
 	Message string `json:"message"`
+	// Kind is missingRate when the row only waits for an exchange rate that
+	// a later validation may find.
+	Kind string `json:"kind,omitempty"`
+}
+
+const missingRate = "missing_rate"
+
+// OnlyMissingRates reports whether every invalid row of a failed validation
+// waits only for an exchange rate, so validating again later may pass.
+func OnlyMissingRates(batch dbgen.ImportBatch) bool {
+	var listed []ListedError
+	if batch.ErrorCount == 0 || json.Unmarshal([]byte(batch.ValidationErrorsJson), &listed) != nil ||
+		int64(len(listed)) != batch.ErrorCount {
+		return false
+	}
+	for _, problem := range listed {
+		if problem.Kind != missingRate {
+			return false
+		}
+	}
+	return true
 }
 
 type UnknownAction struct {
@@ -569,7 +590,7 @@ func (s *summary) add(row int64, o outcome) {
 		s.errorRows++
 		for _, message := range o.errors {
 			if len(s.errors) < maxListedErrors {
-				s.errors = append(s.errors, ListedError{Row: row, Message: message})
+				s.errors = append(s.errors, ListedError{Row: row, Message: message, Kind: o.errorKind})
 			}
 		}
 	}
@@ -680,6 +701,7 @@ type outcome struct {
 	unknown    string
 	externalID string
 	existing   int64 // ledger transaction for a conflict
+	errorKind  string
 }
 
 func (o outcome) store(ctx context.Context, q txn, row dbgen.StagingRow) error {
@@ -756,8 +778,14 @@ func classify(ctx context.Context, q txn, r run, row dbgen.StagingRow) (outcome,
 		return o, nil
 	}
 	if mapping.ExternalIDColumn == nil {
-		// Earlier identical rows share the base; "$" sorts right after "#".
-		base := generatedID(values)
+		// The raw record, not the owner's correction, identifies the row, so
+		// the same export imported again matches it. Earlier identical rows
+		// share the base; "$" sorts right after "#".
+		raw, err := RowValues(row.RawRecordJson, sql.NullString{})
+		if err != nil {
+			return o, err
+		}
+		base := generatedID(raw)
 		seen, err := q.CountEarlierIDs(ctx, dbgen.CountEarlierIDsParams{BatchID: row.BatchID,
 			Low: sql.NullString{String: base + "#", Valid: true}, High: sql.NullString{String: base + "$", Valid: true}, BeforeRow: row.RowNumber})
 		if err != nil {
@@ -842,6 +870,10 @@ func convert(ctx context.Context, q txn, r run, o outcome) (outcome, error) {
 			message = fmt.Sprintf("The %s rate for %s could not be saved. Validate again to retry, or exclude this row.", o.record.Currency, o.record.Date)
 		}
 		o.status, o.externalID, o.errors = RowInvalid, "", []string{message}
+		if r.convertToEUR || missing.Upcoming {
+			// The download failed or the rate is not published yet.
+			o.errorKind = missingRate
+		}
 		return o, nil
 	case err != nil:
 		return o, err
@@ -902,6 +934,13 @@ func (p *Pipeline) CommitConfirmed(ctx context.Context, batchID int64, location 
 }
 
 func (p *Pipeline) commit(ctx context.Context, batchID int64, location *time.Location, mode commitMode) error {
+	// Jev can take minutes, so it is asked before taking the lock. Picks are
+	// only hints keyed by payee; the transaction below rechecks every row
+	// and applies a pick only to a row that would stay Uncategorized.
+	var picks map[string]pick
+	if batch, err := p.editableBatch(ctx, batchID); err == nil && batch.Status == "validating" {
+		picks = p.suggestCategories(ctx, batchID)
+	}
 	if err := p.lock(); err != nil {
 		return err
 	}
@@ -924,7 +963,6 @@ func (p *Pipeline) commit(ctx context.Context, batchID int64, location *time.Loc
 	if err != nil {
 		return err
 	}
-	picks := p.suggestCategories(ctx, batchID)
 	err = p.inTx(ctx, func(q txn) error {
 		inserted, suggested := 0, 0
 		var after int64

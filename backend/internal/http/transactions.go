@@ -3,6 +3,8 @@ package httpserver
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -70,6 +72,27 @@ func (a *api) inTx(ctx context.Context, fn func(txn) error) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// readTx runs fn's reads on one snapshot. database/sql transactions always
+// begin with the DSN's BEGIN IMMEDIATE, which takes the write lock, so this
+// begins a deferred transaction on a pinned connection instead.
+func (a *api) readTx(ctx context.Context, fn func(dbgen.DBTX, *dbgen.Queries) error) error {
+	conn, err := a.store.DB.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, "BEGIN DEFERRED"); err != nil {
+		return err
+	}
+	defer func() {
+		if _, err := conn.ExecContext(context.Background(), "ROLLBACK"); err != nil {
+			// Never hand a connection with an open transaction back to the pool.
+			conn.Raw(func(any) error { return driver.ErrBadConn })
+		}
+	}()
+	return fn(conn, dbgen.New(conn))
 }
 
 type splitInput struct {
@@ -577,7 +600,28 @@ func transactionID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 
 // loadContext loads a live transaction with its transfer counterpart and
 // linked refunds.
-func loadContext(ctx context.Context, q txn, id int64) (transactionContext, error) {
+func loadContext(ctx context.Context, q *dbgen.Queries, id int64) (transactionContext, error) {
+	edit, err := loadLive(ctx, q, id)
+	if err != nil {
+		return edit, err
+	}
+	edit.refunds, err = q.ListRefunds(ctx, sql.NullInt64{Int64: id, Valid: true})
+	if err != nil {
+		return edit, err
+	}
+	conversion, err := q.GetTransactionConversion(ctx, id)
+	switch {
+	case err == nil:
+		edit.conversion = &conversion
+	case !errors.Is(err, sql.ErrNoRows):
+		return edit, err
+	}
+	return edit, nil
+}
+
+// loadLive loads a live transaction with only its transfer counterpart, which
+// is all bulk edits need.
+func loadLive(ctx context.Context, q *dbgen.Queries, id int64) (transactionContext, error) {
 	var edit transactionContext
 	existing, err := q.GetTransaction(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && existing.DeletedAt.Valid) {
@@ -595,17 +639,6 @@ func loadContext(ctx context.Context, q txn, id int64) (transactionContext, erro
 			return edit, err
 		}
 		edit.counterpart = &counterpart
-	case !errors.Is(err, sql.ErrNoRows):
-		return edit, err
-	}
-	edit.refunds, err = q.ListRefunds(ctx, sql.NullInt64{Int64: id, Valid: true})
-	if err != nil {
-		return edit, err
-	}
-	conversion, err := q.GetTransactionConversion(ctx, id)
-	switch {
-	case err == nil:
-		edit.conversion = &conversion
 	case !errors.Is(err, sql.ErrNoRows):
 		return edit, err
 	}
@@ -638,7 +671,7 @@ func (a *api) updateTransaction(w http.ResponseWriter, r *http.Request, current 
 	}
 	var result updateResult
 	err := a.inTx(r.Context(), func(q txn) error {
-		edit, err := loadContext(r.Context(), q, id)
+		edit, err := loadContext(r.Context(), q.Queries, id)
 		if err != nil {
 			return err
 		}
@@ -773,7 +806,7 @@ func (a *api) deleteTransaction(w http.ResponseWriter, r *http.Request, _ *sessi
 		return
 	}
 	err = a.inTx(r.Context(), func(q txn) error {
-		edit, err := loadContext(r.Context(), q, id)
+		edit, err := loadContext(r.Context(), q.Queries, id)
 		if err != nil {
 			return err
 		}
@@ -846,12 +879,12 @@ func (a *api) getTransaction(w http.ResponseWriter, r *http.Request, _ *session)
 		return
 	}
 	var detail transactionDetail
-	err := a.inTx(r.Context(), func(q txn) error {
+	err := a.readTx(r.Context(), func(db dbgen.DBTX, q *dbgen.Queries) error {
 		edit, err := loadContext(r.Context(), q, id)
 		if err != nil {
 			return err
 		}
-		if detail.transactionView, err = loadView(r.Context(), q, id); err != nil {
+		if detail.transactionView, err = loadView(r.Context(), db, id); err != nil {
 			return err
 		}
 		detail.OccurredAt = edit.existing.OccurredAt
@@ -870,7 +903,7 @@ func (a *api) getTransaction(w http.ResponseWriter, r *http.Request, _ *session)
 		}
 		detail.Refunds = []transactionView{}
 		for _, refund := range edit.refunds {
-			view, err := loadView(r.Context(), q, refund.ID)
+			view, err := loadView(r.Context(), db, refund.ID)
 			if err != nil {
 				return err
 			}
@@ -880,14 +913,14 @@ func (a *api) getTransaction(w http.ResponseWriter, r *http.Request, _ *session)
 			return err
 		}
 		if refundOf := edit.existing.RefundOfTransactionID; refundOf.Valid {
-			view, err := loadView(r.Context(), q, refundOf.Int64)
+			view, err := loadView(r.Context(), db, refundOf.Int64)
 			if err != nil {
 				return err
 			}
 			detail.RefundOfView = &view
 		}
 		if edit.counterpart != nil {
-			view, err := loadView(r.Context(), q, edit.counterpart.ID)
+			view, err := loadView(r.Context(), db, edit.counterpart.ID)
 			if err != nil {
 				return err
 			}
@@ -919,7 +952,7 @@ func (a *api) getTransaction(w http.ResponseWriter, r *http.Request, _ *session)
 				EURCents: conversion.EurCents, Rate: conversion.Rate, RateDate: conversion.RateDate,
 				ProviderPolicy: conversion.ProviderPolicy, RoundingRule: conversion.RoundingRule, ConvertedAt: conversion.ConvertedAt}
 		}
-		return q.QueryRowContext(r.Context(), "SELECT count(*) FROM transaction_edit_history WHERE transaction_id = ?", id).Scan(&detail.EditCount)
+		return db.QueryRowContext(r.Context(), "SELECT count(*) FROM transaction_edit_history WHERE transaction_id = ?", id).Scan(&detail.EditCount)
 	})
 	if err != nil {
 		writeFailure(w, err, "load transaction")
@@ -988,12 +1021,12 @@ func (a *api) bulkTransactions(w http.ResponseWriter, r *http.Request, _ *sessio
 
 func bulkDelete(ctx context.Context, q txn, items []bulkItem) (int, error) {
 	deleted := map[int64]bool{}
-	var originals []int64
+	var ids []int64
 	for _, item := range items {
 		if deleted[item.ID] {
 			continue
 		}
-		edit, err := loadContext(ctx, q, item.ID)
+		edit, err := loadLive(ctx, q.Queries, item.ID)
 		if err != nil {
 			return 0, err
 		}
@@ -1004,21 +1037,24 @@ func bulkDelete(ctx context.Context, q txn, items []bulkItem) (int, error) {
 			return 0, err
 		}
 		deleted[item.ID] = true
+		ids = append(ids, item.ID)
 		if edit.counterpart != nil {
 			deleted[edit.counterpart.ID] = true
 		}
-		if len(edit.refunds) > 0 {
-			originals = append(originals, item.ID)
-		}
 	}
-	for _, id := range originals {
-		count, err := q.CountActiveRefunds(ctx, sql.NullInt64{Int64: id, Valid: true})
-		if err != nil {
-			return 0, err
-		}
-		if count > 0 {
-			return 0, errActiveRefunds
-		}
+	// A refund may be deleted in the same selection as its expense, so live
+	// refunds are checked once after every delete.
+	selected, err := json.Marshal(ids)
+	if err != nil {
+		return 0, err
+	}
+	var refunds int64
+	if err := q.QueryRowContext(ctx, `SELECT count(*) FROM transactions WHERE deleted_at IS NULL
+        AND refund_of_transaction_id IN (SELECT value FROM json_each(?))`, string(selected)).Scan(&refunds); err != nil {
+		return 0, err
+	}
+	if refunds > 0 {
+		return 0, errActiveRefunds
 	}
 	return len(items), nil
 }
@@ -1044,8 +1080,10 @@ func bulkUpdate(ctx context.Context, q txn, input bulkInput) (int, error) {
 			return 0, fieldError(map[string]string{"categoryId": "Choose a category"})
 		}
 	}
+	// The target account's check depends only on the currency moved into it.
+	accountMessages := map[string]string{}
 	for _, item := range input.Items {
-		edit, err := loadContext(ctx, q, item.ID)
+		edit, err := loadLive(ctx, q.Queries, item.ID)
 		if err != nil {
 			return 0, err
 		}
@@ -1079,9 +1117,12 @@ func bulkUpdate(ctx context.Context, q txn, input bulkInput) (int, error) {
 			params.PayeeID = payee
 		}
 		if input.AccountID != nil && *input.AccountID != existing.AccountID {
-			_, message, err := usableAccount(ctx, q, *input.AccountID, existing.Currency)
-			if err != nil {
-				return 0, err
+			message, checked := accountMessages[existing.Currency]
+			if !checked {
+				if _, message, err = usableAccount(ctx, q, *input.AccountID, existing.Currency); err != nil {
+					return 0, err
+				}
+				accountMessages[existing.Currency] = message
 			}
 			if message == "" && edit.counterpart != nil && edit.counterpart.AccountID == *input.AccountID {
 				message = "A transfer cannot move to the account on its other side"

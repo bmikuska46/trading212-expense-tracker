@@ -256,6 +256,20 @@ func TestFinancialEndpointsRequireSession(t *testing.T) {
 	}
 }
 
+func TestFailedActivityWriteKeepsRequestWorking(t *testing.T) {
+	now := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	app := newTestApp(t, Options{Now: func() time.Time { return now }})
+	cookie := app.setup()
+	if _, err := app.store.DB.Exec(`CREATE TRIGGER refuse_seen BEFORE UPDATE OF last_seen_at ON users
+        BEGIN SELECT RAISE(ABORT, 'activity write refused'); END`); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Hour)
+	if response := app.request("GET", "/api/accounts", nil, cookie); response.Code != http.StatusOK {
+		t.Fatalf("request failed with the activity write: %d %s", response.Code, response.Body)
+	}
+}
+
 func TestCrossOriginMutationsAreRejected(t *testing.T) {
 	app := newTestApp(t, Options{})
 	cookie := app.setup()

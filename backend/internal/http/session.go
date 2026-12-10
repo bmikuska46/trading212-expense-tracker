@@ -134,7 +134,12 @@ func sessionToken(r *http.Request) (string, []byte, bool) {
 	return "", nil, false
 }
 
-// currentSession validates the cookie and extends sessions past half their lifetime.
+// seenInterval limits how often a user's last activity is written, so most
+// requests stay reads.
+const seenInterval = 5 * time.Minute
+
+// currentSession validates the cookie, extends sessions past half their
+// lifetime, and records the user's activity.
 func (a *api) currentSession(w http.ResponseWriter, r *http.Request) (*session, error) {
 	token, hash, ok := sessionToken(r)
 	if !ok {
@@ -155,6 +160,12 @@ func (a *api) currentSession(w http.ResponseWriter, r *http.Request) (*session, 
 			return nil, err
 		}
 		a.setSessionCookie(w, r, token, expires)
+	}
+	if seen, err := time.Parse(auth.TimeLayout, row.LastSeenAt.String); err != nil || now.Sub(seen) >= seenInterval {
+		seen := sql.NullString{String: auth.FormatTime(now), Valid: true}
+		if err := a.main.Queries.RecordSeen(r.Context(), dbgen.RecordSeenParams{LastSeenAt: seen, ID: row.UserID}); err != nil {
+			slog.Warn("cannot record user activity", "error", err)
+		}
 	}
 	tenant, ok := a.tenants.Get(row.UserID)
 	if !ok {
@@ -263,6 +274,10 @@ func (a *api) startSession(ctx context.Context, queries *dbgen.Queries, userID i
 	}
 	err = queries.CreateSession(ctx, dbgen.CreateSessionParams{TokenHash: hash, UserID: userID, CreatedAt: auth.FormatTime(now),
 		ExpiresAt: auth.FormatTime(expires), Ip: from.ip, Country: from.country, Region: from.region, City: from.city, UserAgent: from.userAgent})
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	err = queries.RecordLogin(ctx, dbgen.RecordLoginParams{Now: sql.NullString{String: auth.FormatTime(now), Valid: true}, ID: userID})
 	return token, expires, err
 }
 

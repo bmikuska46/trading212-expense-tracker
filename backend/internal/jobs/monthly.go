@@ -38,6 +38,11 @@ const (
 	// The requested range is widened on both sides; rows outside it are
 	// dropped before staging.
 	reportOverlap = time.Hour
+	// Trading 212 exports a card payment only once it settles, a few days
+	// after the purchase, under the time of the purchase. Each daily sync
+	// reads settlementWindow back again, and a month keeps being synced for
+	// settlementWindow after it ends. Rows already imported are duplicates.
+	settlementWindow = 10 * 24 * time.Hour
 	// maxRetries bounds consecutive transient failures of one job.
 	maxRetries = 10
 	// busyDelay waits for an import step the owner started in the app.
@@ -50,8 +55,9 @@ const (
 )
 
 // Monthly keeps one job per month of Trading 212 transactions. Every day at
-// 01:00 it requests a report from where the last one ended through the day
-// before, waits for it, and imports the new transactions without a review.
+// 01:00 it requests a report through the day before, starting settlementWindow
+// before where the last one ended, waits for it, and imports the new
+// transactions without a review.
 // Its state lives in scheduled_jobs, so a restart resumes where it stopped.
 // One job runs at a time and shares the import pipeline with the app.
 type Monthly struct {
@@ -217,20 +223,23 @@ func (m *Monthly) Step(ctx context.Context) (time.Time, error) {
 		}
 	}
 	partial, err := q.ListPartialMonthlyJobs(ctx, dbgen.ListPartialMonthlyJobsParams{
-		SourceAccountID: source.account, PeriodKey: source.earliest})
+		SourceAccountID: source.account, PeriodKey: source.earliest,
+		SettlingSince: stamp(now.Add(-settlementWindow))})
 	if err != nil {
 		return time.Time{}, err
 	}
 	for _, job := range partial {
-		from, due := job.ReportTo, RunAfter(syncedThrough(job))
-		if job.State == stateFailed {
-			// A failed sync is tried again over the same range at the next
-			// daily run, so a passing problem needs no rerun from the owner.
-			failed, _ := time.Parse(time.RFC3339, job.NextAttemptAt)
-			from, due = job.ReportFrom, NextDailyRun(failed)
-		}
-		if now.Before(due) {
+		finished, _ := time.Parse(time.RFC3339, job.NextAttemptAt)
+		if now.Before(NextDailyRun(finished)) {
 			continue
+		}
+		// A failed sync is tried again over the same range, so a passing
+		// problem needs no rerun from the owner.
+		from := job.ReportFrom
+		if job.State == stateCompleted {
+			if from = stamp(syncedThrough(job).Add(-settlementWindow)); from.String < job.PeriodStartUtc.String {
+				from = job.PeriodStartUtc
+			}
 		}
 		if _, err := q.RerunMonthlyJob(ctx, dbgen.RerunMonthlyJobParams{ReportFrom: from,
 			NextAttemptAt: stamp(now).String, ID: job.ID}); err != nil {
@@ -524,7 +533,13 @@ func (m *Monthly) poll(ctx context.Context, job dbgen.ScheduledJob, source month
 // leaving out the rows the owner already handled. Rows without a readable
 // time stay, so validation reports them. Trading 212 sends an empty file for
 // a range without transactions.
-func reportRows(data []byte, start, end time.Time, handled map[string]bool) ([]byte, int, error) {
+// handledRows are the owner's rows by report ID, or by whole record for rows
+// without one.
+type handledRows struct {
+	ids, records map[string]bool
+}
+
+func reportRows(data []byte, start, end time.Time, handled handledRows) ([]byte, int, error) {
 	if len(bytes.TrimSpace(data)) == 0 {
 		return nil, 0, nil
 	}
@@ -537,6 +552,7 @@ func reportRows(data []byte, start, end time.Time, handled map[string]bool) ([]b
 	if column < 0 {
 		column = slices.Index(header, "Time")
 	}
+	idColumn := slices.Index(header, "ID")
 	var output bytes.Buffer
 	writer := csv.NewWriter(&output)
 	if err := writer.Write(header); err != nil {
@@ -556,7 +572,10 @@ func reportRows(data []byte, start, end time.Time, handled map[string]bool) ([]b
 				continue
 			}
 		}
-		if key, _ := json.Marshal(record); handled[string(key)] {
+		if idColumn >= 0 && idColumn < len(record) && handled.ids[record[idColumn]] {
+			continue
+		}
+		if key, _ := json.Marshal(record); handled.records[string(key)] {
 			continue
 		}
 		if err := writer.Write(record); err != nil {
@@ -589,9 +608,13 @@ func (m *Monthly) stage(ctx context.Context, job dbgen.ScheduledJob, data []byte
 	if err != nil {
 		return err
 	}
-	handled := map[string]bool{}
+	handled := handledRows{ids: map[string]bool{}, records: map[string]bool{}}
 	for _, row := range rows {
-		handled[row] = true
+		if row.ReportID != "" {
+			handled.ids[row.ReportID] = true
+		} else {
+			handled.records[row.RawRecordJson] = true
+		}
 	}
 	// The overlap belongs to the neighbouring syncs and months.
 	filtered, count, err := reportRows(data, syncedFrom(job), syncedThrough(job), handled)
@@ -649,6 +672,19 @@ func (m *Monthly) importBatch(ctx context.Context, job dbgen.ScheduledJob) error
 		// Staged but not validated, after an interruption.
 		if stepErr = m.Imports.Validate(ctx, batch.ID, m.location(ctx)); stepErr == nil {
 			return m.later(ctx, job, m.Now())
+		}
+	case ready && batch.Status == "failed" && imports.OnlyMissingRates(batch) && job.RetryCount < maxRetries:
+		// A rate download that failed is retried before the owner is asked.
+		if stepErr = m.Imports.Validate(ctx, batch.ID, m.location(ctx)); stepErr == nil {
+			batch, err := m.Store.Queries.GetImportBatch(ctx, batch.ID)
+			if err != nil {
+				return err
+			}
+			if batch.Status == "validating" {
+				return m.progress(ctx, job, m.Now())
+			}
+			return m.retry(ctx, job, &integrations.ReportError{Code: "rates_unavailable",
+				Detail: "An exchange rate could not be downloaded. The import is validated again later."})
 		}
 	default:
 		return m.fail(ctx, job, "needs_attention", attentionReason(batch))

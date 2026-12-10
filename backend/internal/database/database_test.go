@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestEncryptedRuntimeAndReopenedConnections(t *testing.T) {
@@ -93,5 +94,31 @@ func TestRejectInvalidKeysBeforeCreatingDatabase(t *testing.T) {
 				t.Fatal("invalid key created a database")
 			}
 		})
+	}
+}
+
+func TestReadsProceedWhileAWriteTransactionIsOpen(t *testing.T) {
+	store, _, _ := testStore(t)
+	ctx := context.Background()
+	if _, err := store.DB.ExecContext(ctx, "CREATE TABLE notes (body TEXT)"); err != nil {
+		t.Fatal(err)
+	}
+	writer, err := store.DB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Rollback()
+	if _, err := writer.ExecContext(ctx, "INSERT INTO notes VALUES ('pending')"); err != nil {
+		t.Fatal(err)
+	}
+	reader, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	var count int
+	if err := store.DB.QueryRowContext(reader, "SELECT count(*) FROM notes").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("read during an open write: %d, %v", count, err)
+	}
+	var synchronous int
+	if err := store.DB.QueryRowContext(reader, "PRAGMA synchronous").Scan(&synchronous); err != nil || synchronous != 1 {
+		t.Fatalf("synchronous must be NORMAL under WAL: %d, %v", synchronous, err)
 	}
 }

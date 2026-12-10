@@ -168,9 +168,11 @@ func (f registerFilter) where() (string, []any) {
 	clauses := []string{"t.deleted_at IS NULL"}
 	var args []any
 	if f.search != "" {
-		search := "(instr(lower(t.notes), ?) > 0 OR instr(p.normalized_name, ?) > 0 OR instr(c.normalized_name, ?) > 0"
+		search := `(instr(unicode_lower(t.notes), ?) > 0 OR instr(p.normalized_name, ?) > 0 OR instr(c.normalized_name, ?) > 0
+            OR EXISTS (SELECT 1 FROM transaction_splits s JOIN categories sc ON sc.id = s.category_id
+                WHERE s.transaction_id = t.id AND instr(sc.normalized_name, ?) > 0)`
 		normalized := ledger.NormalizeName(f.search)
-		args = append(args, strings.ToLower(f.search), normalized, normalized)
+		args = append(args, strings.ToLower(f.search), normalized, normalized, normalized)
 		if money, err := ledger.ParseMoney(strings.TrimPrefix(f.search, "-"), "EUR"); err == nil && money.Minor() > 0 {
 			search += " OR abs(t.eur_cents) = ?"
 			args = append(args, money.Minor())
@@ -353,32 +355,38 @@ func (a *api) statistics(w http.ResponseWriter, r *http.Request, _ *session) {
 // register summary and the dashboard share it, so both always agree.
 // Transfers move money between accounts and never count as income or
 // spending. Refunds reduce the category they carry, which for linked refunds
-// is always a category of the original expense.
+// is always a category of the original expense. Totals come from category
+// lines, so a category filter counts only the split parts in that category.
 func (a *api) computeStatistics(ctx context.Context, filter registerFilter) (statisticsView, error) {
 	where, args := filter.where()
+	lineFilter := ""
+	if filter.categoryID != 0 {
+		lineFilter, args = " WHERE coalesce(s.category_id, matched.category_id) = ?", append(args, filter.categoryID)
+	}
+	lines := `WITH matched AS (
+        SELECT t.id, t.kind, t.eur_cents, t.category_id FROM transactions t` + registerJoins + where + `
+    ), lines AS (
+        SELECT matched.kind, coalesce(s.category_id, matched.category_id) AS category_id,
+            coalesce(s.eur_cents, matched.eur_cents) AS eur_cents
+        FROM matched LEFT JOIN transaction_splits s ON s.transaction_id = matched.id` + lineFilter + `
+    )`
 	var stats statisticsView
-	err := a.store.DB.QueryRowContext(ctx, `SELECT
-        coalesce(sum(CASE WHEN t.kind = 'income' THEN t.eur_cents END), 0),
-        coalesce(sum(CASE WHEN t.kind = 'expense' THEN -t.eur_cents END), 0),
-        coalesce(sum(CASE WHEN t.kind = 'refund' THEN t.eur_cents END), 0),
-        count(CASE WHEN t.kind = 'transfer' THEN 1 END)
-    FROM transactions t`+registerJoins+where, args...).Scan(&stats.IncomeEURCents, &stats.ExpenseEURCents, &stats.RefundEURCents, &stats.TransferCount)
+	err := a.store.DB.QueryRowContext(ctx, lines+` SELECT
+        coalesce(sum(CASE WHEN kind = 'income' THEN eur_cents END), 0),
+        coalesce(sum(CASE WHEN kind = 'expense' THEN -eur_cents END), 0),
+        coalesce(sum(CASE WHEN kind = 'refund' THEN eur_cents END), 0),
+        count(CASE WHEN kind = 'transfer' THEN 1 END)
+    FROM lines`, args...).Scan(&stats.IncomeEURCents, &stats.ExpenseEURCents, &stats.RefundEURCents, &stats.TransferCount)
 	if err != nil {
 		return stats, err
 	}
 	stats.SpendingEURCents = stats.ExpenseEURCents - stats.RefundEURCents
 	stats.NetEURCents = stats.IncomeEURCents - stats.SpendingEURCents
-	rows, err := a.store.DB.QueryContext(ctx, `WITH matched AS (
-        SELECT t.id, t.kind, t.eur_cents, t.category_id FROM transactions t`+registerJoins+where+` AND t.kind != 'transfer'
-    ), lines AS (
-        SELECT matched.kind, coalesce(s.category_id, matched.category_id) AS category_id,
-            coalesce(s.eur_cents, matched.eur_cents) AS eur_cents
-        FROM matched LEFT JOIN transaction_splits s ON s.transaction_id = matched.id
-    )
+	rows, err := a.store.DB.QueryContext(ctx, lines+`
     SELECT lines.category_id, coalesce(categories.name, ''),
         sum(CASE WHEN lines.kind IN ('expense', 'refund') THEN -lines.eur_cents ELSE 0 END) AS spending,
         sum(CASE WHEN lines.kind = 'income' THEN lines.eur_cents ELSE 0 END)
-    FROM lines LEFT JOIN categories ON categories.id = lines.category_id
+    FROM lines LEFT JOIN categories ON categories.id = lines.category_id WHERE lines.kind != 'transfer'
     GROUP BY lines.category_id ORDER BY spending DESC, categories.name COLLATE NOCASE`, args...)
 	if err != nil {
 		return stats, err

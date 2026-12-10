@@ -15,16 +15,19 @@ import (
 )
 
 type userEntry struct {
-	ID                 int64  `json:"id"`
-	Email              string `json:"email"`
-	Owner              bool   `json:"owner"`
-	MustChangePassword bool   `json:"mustChangePassword"`
-	CreatedAt          string `json:"createdAt"`
+	ID                 int64   `json:"id"`
+	Email              string  `json:"email"`
+	Owner              bool    `json:"owner"`
+	MustChangePassword bool    `json:"mustChangePassword"`
+	CreatedAt          string  `json:"createdAt"`
+	LastLoginAt        *string `json:"lastLoginAt"`
+	LastSeenAt         *string `json:"lastSeenAt"`
 }
 
 func newUserEntry(user dbgen.User) userEntry {
 	return userEntry{ID: user.ID, Email: user.Email, Owner: user.ID == tenants.OwnerID,
-		MustChangePassword: user.MustChangePassword == 1, CreatedAt: user.CreatedAt}
+		MustChangePassword: user.MustChangePassword == 1, CreatedAt: user.CreatedAt,
+		LastLoginAt: nullText(user.LastLoginAt), LastSeenAt: nullText(user.LastSeenAt)}
 }
 
 // buildTenant makes tenants without background jobs, for a server started

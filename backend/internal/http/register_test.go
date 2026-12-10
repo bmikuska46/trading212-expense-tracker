@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"budget-tracking/backend/internal/database"
 	"budget-tracking/backend/internal/database/dbgen"
 )
 
@@ -516,4 +517,100 @@ func TestPayeeListSorts(t *testing.T) {
 	}
 	app.expect(http.StatusUnprocessableEntity, "GET", "/api/payees?sort=date", nil, cookie)
 	app.expect(http.StatusUnprocessableEntity, "GET", "/api/payees?dir=up", nil, cookie)
+}
+
+func TestCategoryFilterCountsOnlyMatchingSplitLines(t *testing.T) {
+	app := newTestApp(t, Options{})
+	cookie := app.setup()
+	checking := app.account(cookie, "Checking")
+	groceries, household := app.category(cookie, "Groceries"), app.category(cookie, "Household")
+	app.transaction(cookie, map[string]any{"accountId": checking, "date": "2026-09-06", "kind": "expense", "amount": "100", "payee": "Market",
+		"splits": []map[string]any{{"categoryId": groceries, "amount": "30"}, {"categoryId": household, "amount": "70"}}})
+	app.transaction(cookie, map[string]any{"accountId": checking, "date": "2026-09-07", "kind": "income", "amount": "500", "payee": "Employer"})
+
+	stats := app.stats(cookie, fmt.Sprintf("?category=%d", groceries))
+	if stats.ExpenseEURCents != 3000 || stats.SpendingEURCents != 3000 || stats.IncomeEURCents != 0 || stats.NetEURCents != -3000 {
+		t.Fatalf("filtered totals must count only the Groceries line: %+v", stats)
+	}
+	if len(stats.Categories) != 1 || stats.Categories[0].CategoryID == nil || *stats.Categories[0].CategoryID != groceries ||
+		stats.Categories[0].SpendingEURCents != 3000 {
+		t.Fatalf("filtered breakdown must hold only Groceries: %+v", stats.Categories)
+	}
+	if all := app.stats(cookie, ""); all.ExpenseEURCents != 10000 || all.IncomeEURCents != 50000 ||
+		categorySpending(all, groceries) != 3000 || categorySpending(all, household) != 7000 {
+		t.Fatalf("unfiltered totals: %+v", all)
+	}
+}
+
+func TestSearchFoldsUnicodeAndMatchesSplitCategories(t *testing.T) {
+	app := newTestApp(t, Options{})
+	cookie := app.setup()
+	checking := app.account(cookie, "Checking")
+	groceries, household := app.category(cookie, "Groceries"), app.category(cookie, "Household")
+	noted := app.transaction(cookie, map[string]any{"accountId": checking, "date": "2026-09-05", "kind": "expense", "amount": "3", "payee": "Shop", "notes": "Čokoláda pre deti"})
+	split := app.transaction(cookie, map[string]any{"accountId": checking, "date": "2026-09-06", "kind": "expense", "amount": "100", "payee": "Market",
+		"splits": []map[string]any{{"categoryId": groceries, "amount": "30"}, {"categoryId": household, "amount": "70"}}})
+
+	for query, want := range map[string]int64{"%C4%8Dokol%C3%A1da": noted.ID, "%C4%8COKOL%C3%81DA": noted.ID, "groceries": split.ID} {
+		page := decode[registerPage](t, app.expect(http.StatusOK, "GET", "/api/transactions?q="+query, nil, cookie))
+		if page.Total != 1 || page.Transactions[0].ID != want {
+			t.Errorf("search %q: got %+v, want transaction %d", query, page.Transactions, want)
+		}
+	}
+}
+
+func TestTransactionDetailReadsWhileAnotherWriterHoldsTheLock(t *testing.T) {
+	app := newTestApp(t, Options{})
+	cookie := app.setup()
+	checking := app.account(cookie, "Checking")
+	expense := app.transaction(cookie, map[string]any{"accountId": checking, "date": "2026-09-01", "kind": "expense", "amount": "12", "payee": "Grocer"})
+
+	writer, err := database.Open(context.Background(), app.store.Path, app.store.KeyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.DB.Close()
+	lock, err := writer.DB.BeginTx(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Rollback()
+	if _, err := lock.Exec("UPDATE transactions SET notes = 'pending' WHERE id = ?", expense.ID); err != nil {
+		t.Fatal(err)
+	}
+	if detail := app.detail(cookie, expense.ID); detail.ID != expense.ID || detail.Notes != "" {
+		t.Fatalf("detail during another write: %+v", detail)
+	}
+}
+
+func TestBulkEditsKeepRefundAndAccountRules(t *testing.T) {
+	app := newTestApp(t, Options{})
+	cookie := app.setup()
+	checking, savings := app.account(cookie, "Checking"), app.account(cookie, "Savings")
+	dollars := app.foreignAccount(cookie, "Dollars", "USD")
+	expense := app.transaction(cookie, map[string]any{"accountId": checking, "date": "2026-09-01", "kind": "expense", "amount": "50", "payee": "Shop"})
+	refund := app.transaction(cookie, map[string]any{"accountId": checking, "date": "2026-09-02", "kind": "refund", "amount": "10", "refundOf": expense.ID})
+	transfer := app.transaction(cookie, map[string]any{"accountId": checking, "toAccountId": savings, "date": "2026-09-03", "kind": "transfer", "amount": "20"})
+	item := func(view transactionView) bulkItem { return bulkItem{view.ID, view.Revision} }
+
+	app.expect(http.StatusConflict, "POST", "/api/transactions/bulk", map[string]any{"action": "delete", "items": []bulkItem{item(expense)}}, cookie)
+	if fields := decode[errorBody](t, app.expect(http.StatusUnprocessableEntity, "POST", "/api/transactions/bulk",
+		map[string]any{"action": "update", "accountId": dollars, "items": []bulkItem{item(expense), item(refund)}}, cookie)).Fields; fields["accountId"] != "Choose an account in EUR" {
+		t.Fatalf("foreign account move: %v", fields)
+	}
+	if fields := decode[errorBody](t, app.expect(http.StatusUnprocessableEntity, "POST", "/api/transactions/bulk",
+		map[string]any{"action": "update", "accountId": savings, "items": []bulkItem{item(expense), item(transfer)}}, cookie)).Fields; fields["accountId"] == "" {
+		t.Fatalf("transfer moved onto its other side: %v", fields)
+	}
+	moved := decode[map[string]int](t, app.expect(http.StatusOK, "POST", "/api/transactions/bulk",
+		map[string]any{"action": "update", "accountId": savings, "items": []bulkItem{item(expense), item(refund)}}, cookie))
+	if moved["changed"] != 2 || app.detail(cookie, expense.ID).AccountID != savings || app.detail(cookie, refund.ID).AccountID != savings {
+		t.Fatalf("bulk move: %v", moved)
+	}
+	expense, refund = app.detail(cookie, expense.ID).transactionView, app.detail(cookie, refund.ID).transactionView
+	deleted := decode[map[string]int](t, app.expect(http.StatusOK, "POST", "/api/transactions/bulk",
+		map[string]any{"action": "delete", "items": []bulkItem{item(expense), item(refund), item(transfer)}}, cookie))
+	if deleted["changed"] != 3 || app.stats(cookie, "").SpendingEURCents != 0 || app.stats(cookie, "").TransferCount != 0 {
+		t.Fatalf("bulk delete with its refund: %v %+v", deleted, app.stats(cookie, ""))
+	}
 }

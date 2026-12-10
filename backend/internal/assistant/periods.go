@@ -336,7 +336,7 @@ func previousPeriod(p Period, compare string) (Period, bool) {
 		return Period{}, false
 	}
 	if compare == "last_year" {
-		return relabel(from.AddDate(-1, 0, 0), to.AddDate(-1, 0, 0), p.Calendar), true
+		return relabel(yearEarlier(from), yearEarlier(to), p.Calendar), true
 	}
 	switch p.Calendar {
 	case "month":
@@ -348,6 +348,16 @@ func previousPeriod(p Period, compare string) (Period, bool) {
 	}
 	days := int(to.Sub(from).Hours()/24) + 1
 	return relabel(from.AddDate(0, 0, -days), from.AddDate(0, 0, -1), ""), true
+}
+
+// yearEarlier is the same day a year earlier, with 29 February becoming 28
+// February instead of overflowing into March.
+func yearEarlier(t time.Time) time.Time {
+	earlier := t.AddDate(-1, 0, 0)
+	if earlier.Month() != t.Month() {
+		return earlier.AddDate(0, 0, -earlier.Day())
+	}
+	return earlier
 }
 
 // relabel names a range as a calendar unit when it is one.

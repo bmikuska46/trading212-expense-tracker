@@ -215,7 +215,7 @@ func New(store *database.Store, webDirectory string, options Options) (http.Hand
 		writeError(w, http.StatusForbidden, "Cross-origin request rejected")
 	}))
 	protected := protection.Handler(mux)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return gzipResponses(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("X-Frame-Options", "DENY")
@@ -223,7 +223,7 @@ func New(store *database.Store, webDirectory string, options Options) (http.Hand
 			w.Header().Set("Cache-Control", "no-store")
 		}
 		protected.ServeHTTP(w, r)
-	}), nil
+	})), nil
 }
 
 func writeJSON(w http.ResponseWriter, code int, value any) {

@@ -40,7 +40,7 @@ INSERT INTO sessions (token_hash, user_id, created_at, expires_at, ip, country, 
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetSession :one
-SELECT sessions.expires_at, users.id AS user_id, users.email, users.must_change_password FROM sessions
+SELECT sessions.expires_at, users.id AS user_id, users.email, users.must_change_password, users.last_seen_at FROM sessions
 JOIN users ON users.id = sessions.user_id
 WHERE sessions.token_hash = ? AND sessions.expires_at > sqlc.arg(now);
 
@@ -48,6 +48,12 @@ WHERE sessions.token_hash = ? AND sessions.expires_at > sqlc.arg(now);
 SELECT token_hash, created_at, ip, country, region, city, user_agent FROM sessions
 WHERE user_id = ? AND expires_at > sqlc.arg(now)
 ORDER BY created_at DESC;
+
+-- name: RecordLogin :exec
+UPDATE users SET last_login_at = sqlc.arg(now), last_seen_at = sqlc.arg(now) WHERE id = sqlc.arg(id);
+
+-- name: RecordSeen :exec
+UPDATE users SET last_seen_at = ? WHERE id = ?;
 
 -- name: ExtendSession :exec
 UPDATE sessions SET expires_at = ? WHERE token_hash = ?;
