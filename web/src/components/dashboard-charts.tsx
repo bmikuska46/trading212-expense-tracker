@@ -192,10 +192,13 @@ function wedge(center: number, outer: number, inner: number, start: number, end:
 }
 
 // CategoryPie is a donut of spending shares. The center reads the total, or
-// the slice under the pointer or focus. The legend beside it names every
-// slice with its amount and share, so it doubles as the table view.
-export function CategoryPie({ slices, label, href }: {
+// the slice under the pointer, focus or selection. The legend beside it names
+// every slice with its amount and share, so it doubles as the table view.
+// With onPick, a category toggles instead of opening the register; Other
+// still opens the register, since no single category filter covers it.
+export function CategoryPie({ slices, label, href, selected = null, onPick }: {
   slices: CategorySlice[]; label: string; href: (categoryId: number | null) => string;
+  selected?: string | null; onPick?: (slice: CategorySlice) => void;
 }) {
   const t = useTranslations("dashboard.charts");
   const [active, setActive] = useState<string | null>(null);
@@ -205,24 +208,29 @@ export function CategoryPie({ slices, label, href }: {
   const center = size / 2;
   const outer = center - 6;
   const inner = outer - 26;
-  const current = slices.find((slice) => slice.key === active);
+  const shown = active ?? selected;
+  const current = slices.find((slice) => slice.key === shown);
+  const pickable = (slice: CategorySlice) => onPick !== undefined && !slice.other && slice.categoryId !== null;
   const arcs = slices.reduce<{ slice: CategorySlice; start: number; end: number }[]>((list, slice) => {
     const start = list.length ? list[list.length - 1].end : 0;
     return [...list, { slice, start, end: start + (slice.cents / total) * Math.PI * 2 }];
   }, []);
 
-  return <div className="grid items-center gap-4 p-4 sm:grid-cols-[auto_minmax(0,1fr)]" onPointerLeave={() => setActive(null)}>
+  return <div className="@container" onPointerLeave={() => setActive(null)}>
+    <div className="grid items-center gap-4 p-4 @xl:grid-cols-[auto_minmax(0,1fr)]">
     <div className="relative mx-auto" style={{ width: size, height: size }}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true" className="block overflow-visible">
         {arcs.map(({ slice, start, end }) => {
-          const lifted = slice.key === active;
-          const style = { fill: slice.color, opacity: active && !lifted ? 0.35 : 1 };
+          const lifted = slice.key === shown;
+          const style = { fill: slice.color, opacity: shown && !lifted ? 0.35 : 1 };
+          const click = pickable(slice) ? () => onPick?.(slice) : undefined;
           return slices.length === 1
             ? <circle key={slice.key} cx={center} cy={center} r={(outer + inner) / 2} fill="none"
-              style={{ stroke: slice.color }} strokeWidth={outer - inner} onPointerEnter={() => setActive(slice.key)} />
+              style={{ stroke: slice.color }} strokeWidth={outer - inner} onPointerEnter={() => setActive(slice.key)}
+              onClick={click} className={cn(click && "cursor-pointer")} />
             : <path key={slice.key} d={wedge(center, lifted ? outer + 4 : outer, inner, start, end)} style={style}
-              className="stroke-card transition-opacity" strokeWidth={3} strokeLinejoin="round"
-              onPointerEnter={() => setActive(slice.key)} />;
+              className={cn("stroke-card transition-opacity", click && "cursor-pointer")} strokeWidth={3} strokeLinejoin="round"
+              onPointerEnter={() => setActive(slice.key)} onClick={click} />;
         })}
       </svg>
       <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-12 text-center">
@@ -235,15 +243,20 @@ export function CategoryPie({ slices, label, href }: {
       {slices.map((slice) => {
         const content = <>
           <span aria-hidden="true" className="size-2.5 rounded-full" style={{ background: slice.color }} />
-          <span className="truncate text-muted-foreground group-hover/line:text-foreground">{slice.name}</span>
+          <span className="truncate text-muted-foreground group-hover/line:text-foreground group-aria-pressed/line:font-medium group-aria-pressed/line:text-accent-foreground">{slice.name}</span>
           <span className="text-right tabular-nums text-[0.8125rem] font-medium">{formatEURCents(slice.cents)}</span>
           <span className="text-right tabular-nums text-[0.6875rem] text-faint">{percent.format(slice.cents / total)}</span>
         </>;
         const className = cn("group/line grid grid-cols-[0.625rem_minmax(0,1fr)_auto_3rem] items-center gap-2.5 rounded-lg px-2 py-1.5",
-          slice.key === active && "bg-muted/60");
+          slice.key === active && "bg-muted/60", slice.key === selected && "bg-accent text-accent-foreground");
         const events = { onPointerEnter: () => setActive(slice.key), onFocus: () => setActive(slice.key), onBlur: () => setActive(null) };
         return <li key={slice.key}>
-          {slice.other || slice.categoryId !== null
+          {pickable(slice)
+            ? <button type="button" aria-pressed={slice.key === selected} onClick={() => onPick?.(slice)}
+              className={cn(className, "w-full text-left hover:bg-muted/50 focus-visible:-outline-offset-2")} {...events}>
+              {content}<span className="sr-only">{t("focus")}</span>
+            </button>
+            : slice.other || slice.categoryId !== null
             ? <Link href={href(slice.other ? null : slice.categoryId)} className={cn(className, "hover:bg-muted/50 focus-visible:-outline-offset-2")} {...events}>
               {content}<span className="sr-only">{t("showTransactions")}</span>
             </Link>
@@ -251,5 +264,6 @@ export function CategoryPie({ slices, label, href }: {
         </li>;
       })}
     </ul>
+    </div>
   </div>;
 }

@@ -16,7 +16,10 @@
     "thisMonth": "{amount} this month",
     "spentShare": "You spent {percent} of your income.",
     "overspent": "You spent {amount} more than came in.",
-    "showTransactions": ", show these transactions"
+    "showTransactions": ", show these transactions",
+    "meterSpent": "Spent",
+    "meterLeft": "Left over",
+    "meterOver": "Over income"
   },
   "trend": {
     "title": "Income vs spending"
@@ -42,7 +45,11 @@
     "title": "Recent activity",
     "seeAll": "See all",
     "empty": "No transactions in {month}.",
-    "list": "The latest transactions in {month}"
+    "list": "The latest transactions in {month}",
+    "clear": "Clear",
+    "clearLabel": "Show all recent activity",
+    "filtered": "{category} in {period}",
+    "emptyFiltered": "No {category} transactions in {period}."
   },
   "spending": {
     "title": "Spending by category",
@@ -91,6 +98,8 @@
     "tableCaption": "Income, spending after refunds and net cash flow by month in EUR",
     "byCategoryIn": "Spending by category, {period}",
     "showTransactions": ", show these transactions",
-    "spent": "Spent"
+    "spent": "Spent",
+    "focus": ", show in recent activity",
+    "focused": "Showing {category} in recent activity."
   }
 }

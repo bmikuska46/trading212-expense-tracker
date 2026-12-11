@@ -16,7 +16,10 @@
     "thisMonth": "{amount} tento mesiac",
     "spentShare": "Minuli ste {percent} z príjmov.",
     "overspent": "Minuli ste o {amount} viac, než prišlo.",
-    "showTransactions": ", zobraziť tieto transakcie"
+    "showTransactions": ", zobraziť tieto transakcie",
+    "meterSpent": "Minuté",
+    "meterLeft": "Zostáva",
+    "meterOver": "Nad príjmami"
   },
   "trend": {
     "title": "Príjmy a výdavky"
@@ -42,7 +45,11 @@
     "title": "Posledné transakcie",
     "seeAll": "Zobraziť všetky",
     "empty": "Za {month} nie sú žiadne transakcie.",
-    "list": "Najnovšie transakcie za {month}"
+    "list": "Najnovšie transakcie za {month}",
+    "clear": "Zrušiť",
+    "clearLabel": "Zobraziť všetky posledné transakcie",
+    "filtered": "{category} za {period}",
+    "emptyFiltered": "Kategória {category} nemá za {period} žiadne transakcie."
   },
   "spending": {
     "title": "Výdavky podľa kategórií",
@@ -91,6 +98,8 @@
     "tableCaption": "Príjmy, výdavky po odpočítaní vrátených platieb a čistý peňažný tok podľa mesiacov v EUR",
     "byCategoryIn": "Výdavky podľa kategórií, {period}",
     "showTransactions": ", zobraziť tieto transakcie",
-    "spent": "Minuté"
+    "spent": "Minuté",
+    "focus": ", zobraziť v posledných transakciách",
+    "focused": "V posledných transakciách je kategória {category}."
   }
 }

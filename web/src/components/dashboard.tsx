@@ -7,10 +7,10 @@ import { useEffect, useState, type ReactNode } from "react";
 import { keepPreviousData, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useHotkey } from "@tanstack/react-hotkeys";
-import { ArrowDownToLine, CalendarDays, ChevronLeft, ChevronRight, ChevronRight as Chevron } from "lucide-react";
+import { ArrowDownToLine, CalendarDays, ChevronLeft, ChevronRight, ChevronRight as Chevron, X } from "lucide-react";
 import {
   ApiError, getDashboard, getStatistics, listAccounts, listTransactions, registerSearch,
-  type Dashboard as DashboardData, type DashboardQuery, type Statistics, type Transaction,
+  type Dashboard as DashboardData, type DashboardQuery, type RegisterQuery, type Statistics, type Transaction,
 } from "@/lib/api";
 import type { CategorySlice } from "@/components/dashboard-charts";
 import { dateFormat, defaultTimezone, formatEURCents, formatMoney, monthLabel, numberFormat, shiftMonth, todayIn } from "@/lib/format";
@@ -55,6 +55,9 @@ function readQuery(params: URLSearchParams): DashboardQuery {
 
 type Filters = { month: string; account: string };
 type Range = { from?: string; to?: string; account?: string };
+// Focus is the spending category picked in the donut. Recent activity then
+// lists that category for the donut's period.
+type Focus = { key: string; categoryId: number; name: string; color: string; from: string; to: string; period: string };
 
 const percent = numberFormat({ style: "percent", maximumFractionDigits: 0 });
 const signedPercent = numberFormat({ style: "percent", maximumFractionDigits: 1, signDisplay: "exceptZero" });
@@ -102,6 +105,7 @@ function Summary({ data }: { data: DashboardData }) {
   return <section aria-labelledby="totals-heading">
     <Card className="gap-5 px-5 py-5 md:px-7 md:py-6">
       <h2 id="totals-heading" className="sr-only">{t("heading", { month: monthLabel(data.month) })}</h2>
+      <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] md:items-center md:gap-10">
       <div className="flex flex-col gap-1">
         <p className="text-sm text-muted-foreground">{t("net", { month: monthLabel(data.month) })}</p>
         <p className={cn("text-[2.5rem] leading-none font-semibold tracking-[-0.025em] tabular-nums md:text-5xl", data.netEurCents < 0 && "text-spending-text")}>
@@ -113,9 +117,8 @@ function Summary({ data }: { data: DashboardData }) {
             : t("overspent", { amount: formatEURCents(data.spendingEurCents - data.incomeEurCents) })}
         </p>
       </div>
-      {spent !== null && <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-income/25">
-        <div className="h-full rounded-full bg-spending transition-[width] duration-500" style={{ width: `${Math.min(spent, 1) * 100}%` }} />
-      </div>}
+      {spent !== null && <Meter share={spent} spending={data.spendingEurCents} net={data.netEurCents} />}
+      </div>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-4 border-t pt-4 md:grid-cols-3">
         <Figure label={t("income")} dot="bg-income" value={formatEURCents(data.incomeEurCents)}
           href={register("income")} linkLabel={t("showTransactions")}
@@ -131,6 +134,36 @@ function Summary({ data }: { data: DashboardData }) {
       </dl>
     </Card>
   </section>;
+}
+
+const segments = 32;
+
+// Meter is the dashboard's signature: income as a row of segments, filled
+// from the left as it is spent. The text beside it already says the same in
+// words, so the meter itself stays out of the accessibility tree.
+function Meter({ share, spending, net }: { share: number; spending: number; net: number }) {
+  const t = useTranslations("dashboard.kpis");
+  const filled = share > 0 ? Math.max(1, Math.round(Math.min(share, 1) * segments)) : 0;
+  const over = net < 0;
+  return <div aria-hidden="true" className="flex flex-col gap-2">
+    <div className="flex justify-between text-xs text-muted-foreground">
+      <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-spending" />{t("meterSpent")}</span>
+      <span className="flex items-center gap-1.5">
+        {!over && <span className="size-2 rounded-full bg-income/40" />}{over ? t("meterOver") : t("meterLeft")}
+      </span>
+    </div>
+    <div className="flex h-7 gap-[3px]">
+      {Array.from({ length: segments }, (_, index) => <span key={index}
+        className={cn("flex-1 rounded-[3px] transition-colors duration-300 motion-reduce:transition-none",
+          index < filled ? "bg-spending" : "bg-income/25",
+          index === 0 && "rounded-l-lg", index === segments - 1 && "rounded-r-lg")}
+        style={{ transitionDelay: `${index * 10}ms` }} />)}
+    </div>
+    <div className="flex justify-between text-sm font-semibold tabular-nums">
+      <span>{formatEURCents(spending)}</span>
+      <span className={cn(over && "text-spending-text")}>{formatEURCents(Math.abs(net))}</span>
+    </div>
+  </div>;
 }
 
 function TrendPanel({ data, onSelect }: { data: DashboardData; onSelect: (month: string) => void }) {
@@ -208,12 +241,16 @@ function RegisterSkeleton() {
 
 // RecentActivity is a short, read only register for the month. Each row opens
 // the transaction in the editor on the full register.
-function RecentActivity({ month, range }: { month: string; range: Range }) {
+function RecentActivity({ month, range, focus, onClear }: { month: string; range: Range; focus: Focus | null; onClear: () => void }) {
   const t = useTranslations("dashboard.recent");
   const text = useTranslations("transactions");
-  const register = useQuery(recentQuery(range));
+  const scope: RegisterQuery = focus
+    ? { from: focus.from, to: focus.to, account: range.account, category: String(focus.categoryId) }
+    : range;
+  const title = focus ? t("filtered", { category: focus.name, period: focus.period }) : t("title");
+  const register = useQuery(recentQuery(scope));
   const rows = register.data?.transactions ?? [];
-  const edit = (row: Transaction) => `/transactions/${registerSearch({ ...range, edit: String(row.id) })}`;
+  const edit = (row: Transaction) => `/transactions/${registerSearch({ ...scope, edit: String(row.id) })}`;
   const days = rows.reduce<{ date: string; rows: Transaction[] }[]>((groups, row) => {
     const last = groups[groups.length - 1];
     if (last?.date === row.date) last.rows.push(row);
@@ -221,15 +258,25 @@ function RecentActivity({ month, range }: { month: string; range: Range }) {
     return groups;
   }, []);
 
-  return <Card size="sm" className="gap-0 py-0 pb-2">
-    <PanelHeader title={t("title")}
-      action={<Button asChild size="sm" variant="ghost" className="-mr-2 text-primary hover:text-primary">
-        <Link href={`/transactions/${registerSearch(range)}`}>{t("seeAll")}<Chevron data-icon="inline-end" aria-hidden="true" /></Link>
-      </Button>} />
+  return <Card id="recent-activity" size="sm" className="scroll-mt-20 gap-0 py-0 pb-2">
+    <PanelHeader title={focus
+      ? <><span aria-hidden="true" className="size-2.5 shrink-0 rounded-full" style={{ background: focus.color }} /><span className="truncate">{title}</span></>
+      : title}
+      action={<>
+        {focus && <Button type="button" size="sm" variant="ghost" onClick={onClear} aria-label={t("clearLabel")}>
+          <X data-icon="inline-start" aria-hidden="true" />{t("clear")}
+        </Button>}
+        <Button asChild size="sm" variant="ghost" className="-mr-2 text-primary hover:text-primary">
+          <Link href={`/transactions/${registerSearch(scope)}`}>{t("seeAll")}<Chevron data-icon="inline-end" aria-hidden="true" /></Link>
+        </Button>
+      </>} />
     {register.isPending && <RegisterSkeleton />}
     {register.isError && <p role="alert" className="p-4 text-sm text-destructive">{register.error.message}</p>}
-    {register.data && rows.length === 0 && <p className="p-4 text-sm text-muted-foreground">{t("empty", { month: monthLabel(month) })}</p>}
-    {rows.length > 0 && <ul aria-label={t("list", { month: monthLabel(month) })}>
+    {register.data && rows.length === 0 && <p className="p-4 text-sm text-muted-foreground">
+      {focus ? t("emptyFiltered", { category: focus.name, period: focus.period }) : t("empty", { month: monthLabel(month) })}
+    </p>}
+    {rows.length > 0 && <ul aria-label={focus ? title : t("list", { month: monthLabel(month) })}
+      className={cn("transition-opacity", register.isPlaceholderData && "opacity-60")}>
       {days.map((day) => <li key={day.date}>
         <h3 className="px-4 pt-3 pb-1 text-xs font-medium text-muted-foreground">{longDate(day.date)}</h3>
         <ul className="px-2">{day.rows.map((row) => <li key={row.id}>
@@ -255,7 +302,7 @@ const lastDay = (month: string) => new Date(Date.parse(`${shiftMonth(month, 1)}-
 
 const validMonth = (month: string) => /^(19|[2-9]\d)\d{2}-(0[1-9]|1[0-2])$/.test(month);
 
-const recentQuery = (range: Range) => queryOptions({
+const recentQuery = (range: RegisterQuery) => queryOptions({
   queryKey: ["transactions", { ...range, pageSize: "10" }],
   queryFn: ({ signal }) => listTransactions({ ...range, pageSize: "10" }, { signal }),
   placeholderData: keepPreviousData,
@@ -308,8 +355,11 @@ function toSlices(stats: Statistics, colors: Map<string, number>, names: { uncat
   return slices;
 }
 
-function SpendingPiePanel({ month, account }: { month: string; account?: string }) {
+function SpendingPiePanel({ month, account, focus, onFocus }: {
+  month: string; account?: string; focus: Focus | null; onFocus: (focus: Focus | null) => void;
+}) {
   const t = useTranslations("dashboard.spending");
+  const charts = useTranslations("dashboard.charts");
   const { ranges, single } = spendingPeriods(month, t);
   const [value, setValue] = useState(month);
   const period = [...single, ...ranges].find((item) => item.value === value) ?? single[0];
@@ -320,7 +370,7 @@ function SpendingPiePanel({ month, account }: { month: string; account?: string 
 
   return <Card size="sm" className="h-full gap-0 py-0">
     <PanelHeader title={t("title")} action={
-      <Select value={period.value} onValueChange={setValue}>
+      <Select value={period.value} onValueChange={(next) => { setValue(next); onFocus(null); }}>
         <SelectTrigger size="sm" aria-label={t("period")} className="w-40"><SelectValue /></SelectTrigger>
         <SelectContent align="end">
           <SelectGroup>
@@ -340,9 +390,14 @@ function SpendingPiePanel({ month, account }: { month: string; account?: string 
     {stats.data && yearly.data && (slices.length === 0
       ? <p className="p-4 text-sm text-muted-foreground">{period.value.startsWith("last-") ? t("noneInLast", { count: Number(period.value.slice(5)) }) : t("none", { month: period.label })}</p>
       : <div aria-busy={stats.isFetching} className={cn("transition-opacity", stats.isPlaceholderData && "opacity-60")}>
-        <CategoryPie slices={slices} label={period.label}
+        <CategoryPie slices={slices} label={period.label} selected={focus?.key ?? null}
+          onPick={(slice) => onFocus(focus?.key === slice.key || slice.categoryId === null ? null : {
+            key: slice.key, categoryId: slice.categoryId, name: slice.name, color: slice.color,
+            from: period.from, to: period.to, period: period.label,
+          })}
           href={(category) => `/transactions/${registerSearch({ from: period.from, to: period.to, account, category: category === null ? undefined : String(category) })}`} />
       </div>)}
+    <p aria-live="polite" className="sr-only">{focus ? charts("focused", { category: focus.name }) : ""}</p>
   </Card>;
 }
 
@@ -461,6 +516,19 @@ export function Dashboard() {
     void client.prefetchQuery(statisticsQuery({ from: `${shiftMonth(rangeMonth, -11)}-01`, to, account: query.account }));
   }, [client, rangeMonth, query.account]);
   const ready = data && (data.accounts.length > 0 || data.accountId);
+  // A focus belongs to the month and account it was picked in, so changing
+  // either one drops it without an effect.
+  const scopeKey = `${month}|${query.account ?? ""}`;
+  const [picked, setPicked] = useState<{ scope: string; focus: Focus } | null>(null);
+  const focus = picked?.scope === scopeKey ? picked.focus : null;
+  const pick = (next: Focus | null) => {
+    setPicked(next && { scope: scopeKey, focus: next });
+    // On one column the list sits below the donut; bring it into view.
+    if (next && window.matchMedia("(max-width: 63.99rem)").matches) {
+      const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      requestAnimationFrame(() => document.getElementById("recent-activity")?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "nearest" }));
+    }
+  };
 
   return <>
     <PageToolbar>
@@ -500,11 +568,11 @@ export function Dashboard() {
       <Summary data={data} />
       <ReviewQueue data={data} />
       <div className="grid gap-5 lg:grid-cols-12">
-        <div className="lg:col-span-7"><TrendPanel data={data} onSelect={(next) => apply({ month: next })} /></div>
         {range && <>
-          <div className="lg:col-span-5"><SpendingPiePanel key={month} month={month} account={range.account} /></div>
-          <div className="lg:col-span-7"><RecentActivity month={month} range={range} /></div>
+          <div className="lg:col-span-5"><SpendingPiePanel key={month} month={month} account={range.account} focus={focus} onFocus={pick} /></div>
+          <div className="lg:col-span-7"><RecentActivity month={month} range={range} focus={focus} onClear={() => pick(null)} /></div>
         </>}
+        <div className="lg:col-span-7"><TrendPanel data={data} onSelect={(next) => apply({ month: next })} /></div>
         <div className="lg:col-span-5"><AccountsPanel data={data} /></div>
       </div>
     </div>}
