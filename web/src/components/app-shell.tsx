@@ -49,7 +49,11 @@ function redirectFor(current: string, session: Session | undefined): string | nu
 function Brand({ className }: { className?: string }) {
   const t = useTranslations("shell");
   return <Link href="/" className={cn("flex items-center gap-2.5 rounded-lg text-[0.9375rem] font-semibold tracking-tight", className)}>
-    <span aria-hidden="true" className="grid size-7 place-items-center rounded-[0.5rem] bg-linear-to-b from-primary/85 to-primary text-sm text-primary-foreground shadow-sm">€</span>
+    <svg aria-hidden="true" viewBox="0 0 64 64" className="size-7 shadow-sm rounded-[0.5rem]">
+      <rect width="64" height="64" rx="16" fill="#fa552f" />
+      <path fill="#fff7df" d="M15 10l6 5 6-5 5 5 6-5 5 5 6-5v44l-6-5-5 5-6-5-5 5-6-5-6 5Z" />
+      <path stroke="#b12b13" strokeWidth="5" strokeLinecap="round" d="M24 26h16m-16 11h9" />
+    </svg>
     {t("brand")}
   </Link>;
 }
