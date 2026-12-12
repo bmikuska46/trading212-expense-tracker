@@ -22,7 +22,8 @@
     "meterOver": "Over income"
   },
   "trend": {
-    "title": "Income vs spending"
+    "title": "Income vs spending",
+    "months": "{count, plural, one {# month} other {# months}}"
   },
   "review": {
     "title": "Review queue",
@@ -98,7 +99,6 @@
     "tableCaption": "Income, spending after refunds and net cash flow by month in EUR",
     "byCategoryIn": "Spending by category, {period}",
     "showTransactions": ", show these transactions",
-    "spent": "Spent",
     "focus": ", show in recent activity",
     "focused": "Showing {category} in recent activity."
   }

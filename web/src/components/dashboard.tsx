@@ -7,18 +7,18 @@ import { useEffect, useState, type ReactNode } from "react";
 import { keepPreviousData, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useHotkey } from "@tanstack/react-hotkeys";
-import { ArrowDownToLine, CalendarDays, ChevronLeft, ChevronRight, ChevronRight as Chevron, X } from "lucide-react";
+import { ArrowDownToLine, ArrowLeftRight, CalendarDays, ChevronLeft, ChevronRight, ChevronRight as Chevron, Split, X } from "lucide-react";
 import {
   ApiError, getDashboard, getStatistics, listAccounts, listTransactions, registerSearch,
   type Dashboard as DashboardData, type DashboardQuery, type RegisterQuery, type Statistics, type Transaction,
 } from "@/lib/api";
-import type { CategorySlice } from "@/components/dashboard-charts";
+import { CategoryList, CategoryTile, categoryIcon, type CategorySlice } from "@/components/category-list";
 import { dateFormat, defaultTimezone, formatEURCents, formatMoney, monthLabel, numberFormat, shiftMonth, todayIn } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { dialogOpen } from "@/components/keyboard-shortcuts";
 import { PageToolbar } from "@/components/page-toolbar";
 import { PanelHeader } from "@/components/panel";
-import { Amount, TransactionBadges, categoryText, payeeInitial, payeeText } from "@/components/transaction-bits";
+import { Amount, TransactionBadges, categoryText, payeeText } from "@/components/transaction-bits";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Card } from "@/components/ui/card";
@@ -41,8 +41,6 @@ const TrendChart = dynamic(() => import("@/components/dashboard-charts").then((m
 const TrendTable = dynamic(() => import("@/components/dashboard-charts").then((mod) => mod.TrendTable),
   { ssr: false, loading: () => <ChartPlaceholder height={232} /> });
 const TrendLegend = dynamic(() => import("@/components/dashboard-charts").then((mod) => mod.TrendLegend), { ssr: false });
-const CategoryPie = dynamic(() => import("@/components/dashboard-charts").then((mod) => mod.CategoryPie),
-  { ssr: false, loading: () => <div className="p-4"><ChartPlaceholder height={184} /></div> });
 
 function readQuery(params: URLSearchParams): DashboardQuery {
   const query: DashboardQuery = {};
@@ -55,16 +53,16 @@ function readQuery(params: URLSearchParams): DashboardQuery {
 
 type Filters = { month: string; account: string };
 type Range = { from?: string; to?: string; account?: string };
-// Focus is the spending category picked in the donut. Recent activity then
-// lists that category for the donut's period.
+// Focus is the spending category picked in the category list. Recent
+// activity then lists that category for the list's period.
 type Focus = { key: string; categoryId: number; name: string; color: string; from: string; to: string; period: string };
 
 const percent = numberFormat({ style: "percent", maximumFractionDigits: 0 });
 const signedPercent = numberFormat({ style: "percent", maximumFractionDigits: 1, signDisplay: "exceptZero" });
 const monthShort = dateFormat({ month: "short", timeZone: "UTC" });
 const shortMonth = (month: string) => monthShort.format(new Date(`${month}-01T00:00:00Z`));
-const dayLong = dateFormat({ weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
-const longDate = (date: string) => dayLong.format(new Date(`${date}T00:00:00Z`));
+const dayShort = dateFormat({ month: "short", day: "numeric", timeZone: "UTC" });
+const shortDate = (date: string) => dayShort.format(new Date(`${date}T00:00:00Z`));
 
 function Figure({ label, dot, value, detail, href, linkLabel, className }: {
   label: string; dot?: string; value: string; detail: ReactNode; href?: string; linkLabel?: string; className?: string;
@@ -74,7 +72,10 @@ function Figure({ label, dot, value, detail, href, linkLabel, className }: {
       {dot && <span aria-hidden="true" className={cn("size-2 rounded-full", dot)} />}{label}
     </dt>
     <dd className="text-xl font-semibold tracking-tight whitespace-nowrap tabular-nums">
-      {href ? <Link href={href} className="underline-offset-4 hover:underline">{value}<span className="sr-only">{linkLabel}</span></Link> : value}
+      {href ? <Link href={href} className="group/figure inline-flex items-center gap-1 underline-offset-4 hover:underline">
+        {value}<span className="sr-only">{linkLabel}</span>
+        <Chevron aria-hidden="true" className="size-4 text-faint transition-transform group-hover/figure:translate-x-0.5" />
+      </Link> : value}
     </dd>
     <dd className="truncate text-xs text-faint">{detail}</dd>
   </div>;
@@ -146,17 +147,14 @@ function Meter({ share, spending, net }: { share: number; spending: number; net:
   const filled = share > 0 ? Math.max(1, Math.round(Math.min(share, 1) * segments)) : 0;
   const over = net < 0;
   return <div aria-hidden="true" className="flex flex-col gap-2">
-    <div className="flex justify-between text-xs text-muted-foreground">
-      <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-spending" />{t("meterSpent")}</span>
-      <span className="flex items-center gap-1.5">
-        {!over && <span className="size-2 rounded-full bg-income/40" />}{over ? t("meterOver") : t("meterLeft")}
-      </span>
+    <div className="flex justify-between text-sm">
+      <span className="font-semibold">{t("meterSpent")}</span>
+      <span className={cn("text-muted-foreground", over && "text-spending-text")}>{over ? t("meterOver") : t("meterLeft")}</span>
     </div>
     <div className="flex h-7 gap-[3px]">
       {Array.from({ length: segments }, (_, index) => <span key={index}
         className={cn("flex-1 rounded-[3px] transition-colors duration-300 motion-reduce:transition-none",
-          index < filled ? "bg-spending" : "bg-income/25",
-          index === 0 && "rounded-l-lg", index === segments - 1 && "rounded-r-lg")}
+          index < filled ? "bg-spending" : "bg-primary/20")}
         style={{ transitionDelay: `${index * 10}ms` }} />)}
     </div>
     <div className="flex justify-between text-sm font-semibold tabular-nums">
@@ -169,10 +167,10 @@ function Meter({ share, spending, net }: { share: number; spending: number; net:
 function TrendPanel({ data, onSelect }: { data: DashboardData; onSelect: (month: string) => void }) {
   const t = useTranslations("dashboard.trend");
   return <Card size="sm" className="h-full gap-0 py-0">
-    <PanelHeader title={t("title")} action={<span className="max-sm:hidden"><TrendLegend /></span>} />
-    <div className="flex flex-col gap-2 px-4 pt-1 pb-4">
-      <span className="sm:hidden"><TrendLegend /></span>
-      <TrendChart trend={data.trend} selected={data.month} onSelect={onSelect} />
+    <PanelHeader title={t("title")} action={<span className="text-xs text-muted-foreground">{t("months", { count: data.trend.length })}</span>} />
+    <div className="flex flex-col items-center gap-3 px-4 pt-1 pb-4">
+      <div className="w-full"><TrendChart trend={data.trend} selected={data.month} onSelect={onSelect} /></div>
+      <TrendLegend />
       <div className="sr-only"><TrendTable trend={data.trend} selected={data.month} /></div>
     </div>
   </Card>;
@@ -249,14 +247,15 @@ function RecentActivity({ month, range, focus, onClear }: { month: string; range
     : range;
   const title = focus ? t("filtered", { category: focus.name, period: focus.period }) : t("title");
   const register = useQuery(recentQuery(scope));
+  const year = useQuery(statisticsQuery({ from: `${shiftMonth(month, -11)}-01`, to: lastDay(month), account: range.account }));
+  const colors = year.data ? categoryColors(year.data) : null;
+  const tint = (row: Transaction) => {
+    if (focus) return focus.color;
+    const slot = row.kind !== "transfer" && row.splitCount === 0 ? colors?.get(sliceKey(row.categoryId)) : undefined;
+    return slot === undefined ? undefined : `var(--series-${slot + 1})`;
+  };
   const rows = register.data?.transactions ?? [];
   const edit = (row: Transaction) => `/transactions/${registerSearch({ ...scope, edit: String(row.id) })}`;
-  const days = rows.reduce<{ date: string; rows: Transaction[] }[]>((groups, row) => {
-    const last = groups[groups.length - 1];
-    if (last?.date === row.date) last.rows.push(row);
-    else groups.push({ date: row.date, rows: [row] });
-    return groups;
-  }, []);
 
   return <Card id="recent-activity" size="sm" className="scroll-mt-20 gap-0 py-0 pb-2">
     <PanelHeader title={focus
@@ -276,28 +275,27 @@ function RecentActivity({ month, range, focus, onClear }: { month: string; range
       {focus ? t("emptyFiltered", { category: focus.name, period: focus.period }) : t("empty", { month: monthLabel(month) })}
     </p>}
     {rows.length > 0 && <ul aria-label={focus ? title : t("list", { month: monthLabel(month) })}
-      className={cn("transition-opacity", register.isPlaceholderData && "opacity-60")}>
-      {days.map((day) => <li key={day.date}>
-        <h3 className="px-4 pt-3 pb-1 text-xs font-medium text-muted-foreground">{longDate(day.date)}</h3>
-        <ul className="px-2">{day.rows.map((row) => <li key={row.id}>
-          <Link href={edit(row)} className="grid grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-px rounded-xl px-2 py-2 transition-[background-color,transform] duration-150 hover:bg-muted/60 active:scale-[0.99]">
-            <span aria-hidden="true" className="row-span-2 grid size-9 place-items-center rounded-full bg-muted text-sm font-semibold text-muted-foreground">
-              {payeeInitial(text, row)}
-            </span>
+      className={cn("px-2 transition-opacity", register.isPlaceholderData && "opacity-60")}>
+      {rows.map((row) => {
+        const category = categoryText(text, row);
+        return <li key={row.id} className="border-b border-border/70 last:border-0">
+          <Link href={edit(row)} className="grid grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-px rounded-xl px-2 py-2.5 transition-[background-color,transform] duration-150 hover:bg-muted/60 active:scale-[0.99]">
+            <CategoryTile icon={row.kind === "transfer" ? ArrowLeftRight : row.splitCount > 0 ? Split : categoryIcon(row.categoryName)}
+              color={tint(row)} className="row-span-2" />
             <span className="flex min-w-0 items-center gap-2">
               <span className="truncate font-medium">{payeeText(text, row)}</span>
               <TransactionBadges row={row} />
             </span>
             <Amount row={row} className="row-span-2 text-[0.9375rem]" />
-            <span className="col-start-2 truncate text-xs text-faint">{categoryText(text, row)} · {row.accountName}</span>
+            <span className="col-start-2 truncate text-xs text-faint">{shortDate(row.date)} · {category} · {row.accountName}</span>
           </Link>
-        </li>)}</ul>
-      </li>)}
+        </li>;
+      })}
     </ul>}
   </Card>;
 }
 
-const pieSlices = 8;
+const topCategories = 8;
 const lastDay = (month: string) => new Date(Date.parse(`${shiftMonth(month, 1)}-01T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 
 const validMonth = (month: string) => /^(19|[2-9]\d)\d{2}-(0[1-9]|1[0-2])$/.test(month);
@@ -325,23 +323,23 @@ function spendingPeriods(month: string, t: ReturnType<typeof useTranslations<"da
 
 const sliceKey = (categoryId: number | null) => categoryId === null ? "none" : String(categoryId);
 
-// pieColors gives the categories with the most spending across all twelve
+// categoryColors gives the categories with the most spending across all twelve
 // months a fixed color each, so switching periods never repaints a category.
-function pieColors(yearly: Statistics) {
+function categoryColors(yearly: Statistics) {
   const colors = new Map<string, number>();
-  yearly.categories.filter((line) => line.spendingEurCents > 0).slice(0, pieSlices)
+  yearly.categories.filter((line) => line.spendingEurCents > 0).slice(0, topCategories)
     .forEach((line, index) => colors.set(sliceKey(line.categoryId), index));
   return colors;
 }
 
 // toSlices keeps the categories with the most spending in the period and
 // folds the rest into Other. Categories whose refunds exceeded their
-// expenses have no share to draw and stay out of the chart.
+// expenses have no share to show and stay out of the list.
 function toSlices(stats: Statistics, colors: Map<string, number>, names: { uncategorized: string; other: string }): CategorySlice[] {
   const spent = stats.categories.filter((line) => line.spendingEurCents > 0);
-  const top = spent.slice(0, pieSlices);
+  const top = spent.slice(0, topCategories);
   const taken = new Set(top.map((line) => colors.get(sliceKey(line.categoryId))).filter((slot) => slot !== undefined));
-  const free = Array.from({ length: pieSlices }, (_, slot) => slot).filter((slot) => !taken.has(slot));
+  const free = Array.from({ length: topCategories }, (_, slot) => slot).filter((slot) => !taken.has(slot));
   const slices = top.map((line) => {
     const key = sliceKey(line.categoryId);
     const slot = colors.get(key) ?? free.shift() ?? 0;
@@ -350,12 +348,12 @@ function toSlices(stats: Statistics, colors: Map<string, number>, names: { uncat
       color: `var(--series-${slot + 1})`, categoryId: line.categoryId, other: false,
     };
   });
-  const rest = spent.slice(pieSlices).reduce((sum, line) => sum + line.spendingEurCents, 0);
+  const rest = spent.slice(topCategories).reduce((sum, line) => sum + line.spendingEurCents, 0);
   if (rest > 0) slices.push({ key: "other", name: names.other, cents: rest, color: "var(--chart-3)", categoryId: null, other: true });
   return slices;
 }
 
-function SpendingPiePanel({ month, account, focus, onFocus }: {
+function SpendingPanel({ month, account, focus, onFocus }: {
   month: string; account?: string; focus: Focus | null; onFocus: (focus: Focus | null) => void;
 }) {
   const t = useTranslations("dashboard.spending");
@@ -366,7 +364,7 @@ function SpendingPiePanel({ month, account, focus, onFocus }: {
   const year = ranges[ranges.length - 1];
   const stats = useQuery({ ...statisticsQuery({ from: period.from, to: period.to, account }), placeholderData: keepPreviousData });
   const yearly = useQuery(statisticsQuery({ from: year.from, to: year.to, account }));
-  const slices = stats.data && yearly.data ? toSlices(stats.data, pieColors(yearly.data), { uncategorized: t("uncategorized"), other: t("other") }) : [];
+  const slices = stats.data && yearly.data ? toSlices(stats.data, categoryColors(yearly.data), { uncategorized: t("uncategorized"), other: t("other") }) : [];
 
   return <Card size="sm" className="h-full gap-0 py-0">
     <PanelHeader title={t("title")} action={
@@ -386,11 +384,11 @@ function SpendingPiePanel({ month, account, focus, onFocus }: {
       </Select>
     } />
     {stats.isError && <p role="alert" className="p-4 text-sm text-destructive">{stats.error.message}</p>}
-    {!stats.isError && (!stats.data || !yearly.data) && <div className="p-4"><ChartPlaceholder height={184} /></div>}
+    {!stats.isError && (!stats.data || !yearly.data) && <RegisterSkeleton />}
     {stats.data && yearly.data && (slices.length === 0
       ? <p className="p-4 text-sm text-muted-foreground">{period.value.startsWith("last-") ? t("noneInLast", { count: Number(period.value.slice(5)) }) : t("none", { month: period.label })}</p>
       : <div aria-busy={stats.isFetching} className={cn("transition-opacity", stats.isPlaceholderData && "opacity-60")}>
-        <CategoryPie slices={slices} label={period.label} selected={focus?.key ?? null}
+        <CategoryList slices={slices} label={period.label} selected={focus?.key ?? null}
           onPick={(slice) => onFocus(focus?.key === slice.key || slice.categoryId === null ? null : {
             key: slice.key, categoryId: slice.categoryId, name: slice.name, color: slice.color,
             from: period.from, to: period.to, period: period.label,
@@ -523,7 +521,7 @@ export function Dashboard() {
   const focus = picked?.scope === scopeKey ? picked.focus : null;
   const pick = (next: Focus | null) => {
     setPicked(next && { scope: scopeKey, focus: next });
-    // On one column the list sits below the donut; bring it into view.
+    // On one column the activity sits below the categories; bring it into view.
     if (next && window.matchMedia("(max-width: 63.99rem)").matches) {
       const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       requestAnimationFrame(() => document.getElementById("recent-activity")?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "nearest" }));
@@ -569,8 +567,8 @@ export function Dashboard() {
       <ReviewQueue data={data} />
       <div className="grid gap-5 lg:grid-cols-12">
         {range && <>
-          <div className="lg:col-span-5"><SpendingPiePanel key={month} month={month} account={range.account} focus={focus} onFocus={pick} /></div>
-          <div className="lg:col-span-7"><RecentActivity month={month} range={range} focus={focus} onClear={() => pick(null)} /></div>
+          <div className="lg:col-span-7"><SpendingPanel key={month} month={month} account={range.account} focus={focus} onFocus={pick} /></div>
+          <div className="lg:col-span-5"><RecentActivity month={month} range={range} focus={focus} onClear={() => pick(null)} /></div>
         </>}
         <div className="lg:col-span-7"><TrendPanel data={data} onSelect={(next) => apply({ month: next })} /></div>
         <div className="lg:col-span-5"><AccountsPanel data={data} /></div>

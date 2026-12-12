@@ -22,7 +22,8 @@
     "meterOver": "Nad príjmami"
   },
   "trend": {
-    "title": "Príjmy a výdavky"
+    "title": "Príjmy a výdavky",
+    "months": "{count, plural, one {# mesiac} few {# mesiace} many {# mesiaca} other {# mesiacov}}"
   },
   "review": {
     "title": "Na kontrolu",
@@ -98,7 +99,6 @@
     "tableCaption": "Príjmy, výdavky po odpočítaní vrátených platieb a čistý peňažný tok podľa mesiacov v EUR",
     "byCategoryIn": "Výdavky podľa kategórií, {period}",
     "showTransactions": ", zobraziť tieto transakcie",
-    "spent": "Minuté",
     "focus": ", zobraziť v posledných transakciách",
     "focused": "V posledných transakciách je kategória {category}."
   }
