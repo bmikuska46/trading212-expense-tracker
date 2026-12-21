@@ -11,7 +11,7 @@ import (
 )
 
 const findIntegrationAccount = `-- name: FindIntegrationAccount :one
-SELECT id, name, currency, integration_provider, external_account_id, opening_balance_minor, archived, created_at FROM accounts WHERE integration_provider = ? AND external_account_id = ?
+SELECT id, name, currency, integration_provider, external_account_id, archived, created_at, opening_balance_minor, opening_balance_eur_cents, opening_balance_date FROM accounts WHERE integration_provider = ? AND external_account_id = ?
 `
 
 type FindIntegrationAccountParams struct {
@@ -28,9 +28,11 @@ func (q *Queries) FindIntegrationAccount(ctx context.Context, arg FindIntegratio
 		&i.Currency,
 		&i.IntegrationProvider,
 		&i.ExternalAccountID,
-		&i.OpeningBalanceMinor,
 		&i.Archived,
 		&i.CreatedAt,
+		&i.OpeningBalanceMinor,
+		&i.OpeningBalanceEurCents,
+		&i.OpeningBalanceDate,
 	)
 	return i, err
 }
@@ -48,9 +50,11 @@ func (q *Queries) GetUncategorizedCategory(ctx context.Context) (int64, error) {
 
 const listAccounts = `-- name: ListAccounts :many
 SELECT accounts.id, accounts.name, accounts.currency, accounts.integration_provider,
-    accounts.external_account_id, accounts.archived, accounts.created_at,
-    CAST(coalesce(sum(transactions.amount_minor), 0) AS INTEGER) AS balance_minor,
-    CAST(coalesce(sum(transactions.eur_cents), 0) AS INTEGER) AS balance_eur_cents,
+    accounts.external_account_id, accounts.archived, accounts.created_at, accounts.opening_balance_date,
+    CAST(accounts.opening_balance_minor + coalesce(sum(CASE WHEN transactions.local_date >= accounts.opening_balance_date
+        THEN transactions.amount_minor END), 0) AS INTEGER) AS balance_minor,
+    CAST(accounts.opening_balance_eur_cents + coalesce(sum(CASE WHEN transactions.local_date >= accounts.opening_balance_date
+        THEN transactions.eur_cents END), 0) AS INTEGER) AS balance_eur_cents,
     CAST(count(transactions.id) AS INTEGER) AS transaction_count
 FROM accounts
 LEFT JOIN transactions ON transactions.account_id = accounts.id AND transactions.deleted_at IS NULL
@@ -66,6 +70,7 @@ type ListAccountsRow struct {
 	ExternalAccountID   sql.NullString
 	Archived            int64
 	CreatedAt           string
+	OpeningBalanceDate  string
 	BalanceMinor        int64
 	BalanceEurCents     int64
 	TransactionCount    int64
@@ -88,6 +93,7 @@ func (q *Queries) ListAccounts(ctx context.Context) ([]ListAccountsRow, error) {
 			&i.ExternalAccountID,
 			&i.Archived,
 			&i.CreatedAt,
+			&i.OpeningBalanceDate,
 			&i.BalanceMinor,
 			&i.BalanceEurCents,
 			&i.TransactionCount,
@@ -176,4 +182,35 @@ type RenameAccountParams struct {
 func (q *Queries) RenameAccount(ctx context.Context, arg RenameAccountParams) error {
 	_, err := q.db.ExecContext(ctx, renameAccount, arg.Name, arg.ID)
 	return err
+}
+
+const setAccountBalance = `-- name: SetAccountBalance :execrows
+UPDATE accounts SET opening_balance_date = ?1,
+    opening_balance_minor = ?2 - (SELECT coalesce(sum(transactions.amount_minor), 0) FROM transactions
+        WHERE transactions.account_id = accounts.id AND transactions.deleted_at IS NULL AND transactions.local_date >= ?1),
+    opening_balance_eur_cents = ?3 - (SELECT coalesce(sum(transactions.eur_cents), 0) FROM transactions
+        WHERE transactions.account_id = accounts.id AND transactions.deleted_at IS NULL AND transactions.local_date >= ?1)
+WHERE accounts.id = ?4
+`
+
+type SetAccountBalanceParams struct {
+	Today           string
+	BalanceMinor    int64
+	BalanceEurCents int64
+	ID              int64
+}
+
+// The balance given is the one after all activity so far, so activity already
+// recorded for the opening date and later is taken off it.
+func (q *Queries) SetAccountBalance(ctx context.Context, arg SetAccountBalanceParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setAccountBalance,
+		arg.Today,
+		arg.BalanceMinor,
+		arg.BalanceEurCents,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

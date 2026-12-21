@@ -18,7 +18,7 @@ import {
   listTransactions, registerSearch, ledgerQueries,
   type Account, type BulkInput, type Entity, type RegisterQuery, type RuleSuggestion, type Transaction,
 } from "@/lib/api";
-import { formatEURCents, formatNumber, lastDay, shiftMonth, todayIn } from "@/lib/format";
+import { dateFormat, formatEURCents, formatNumber, lastDay, monthLabel, shiftMonth, todayIn } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { dialogOpen } from "@/components/keyboard-shortcuts";
 import { ConfirmImport } from "@/components/notifications";
@@ -47,13 +47,18 @@ const filterKeys = ["q", "from", "to", "account", "category", "payee", "batch", 
 const filterFields = new Set(["q", "from", "to", "account", "category", "kind", "review"]);
 const sortable = new Set(["date", "amount", "payee", "category", "account"]);
 
-function readQuery(params: URLSearchParams): RegisterQuery {
+const monthRange = (month: string) => ({ from: `${month}-01`, to: lastDay(month) });
+
+// readQuery reads the filters from the address. An address that names no
+// period and no filter means the current month. A link that only carries a
+// filter, such as one account, means all of its history.
+function readQuery(params: URLSearchParams, thisMonth: string): RegisterQuery {
   const query: RegisterQuery = {};
   for (const key of filterKeys) {
     const value = params.get(key);
     if (value) query[key] = value;
   }
-  return query;
+  return params.get("period") === "all" || Object.keys(summaryQuery(query)).length > 0 ? query : { ...query, ...monthRange(thisMonth) };
 }
 
 // The summary ignores paging and sorting so it describes every match.
@@ -177,8 +182,27 @@ const statistics = (query: RegisterQuery) => queryOptions({
   placeholderData: keepPreviousData,
 });
 
+const dayFormat = dateFormat({ day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+// An address can hold a date that is not one. The server rejects it.
+const dayText = (day: string) => {
+  const date = new Date(`${day}T00:00:00Z`);
+  return Number.isNaN(date.getTime()) ? day : dayFormat.format(date);
+};
+
+// usePeriod names the dates that the register and its totals cover.
+function usePeriod({ from, to }: RegisterQuery): string {
+  const t = useTranslations("transactions.period");
+  const month = monthOf(from, to);
+  if (month) return monthLabel(month);
+  if (from && to) return t("range", { from: dayText(from), to: dayText(to) });
+  if (from) return t("since", { from: dayText(from) });
+  if (to) return t("until", { to: dayText(to) });
+  return t("all");
+}
+
 function Summary({ query, apply }: { query: RegisterQuery; apply: (changes: Partial<RegisterQuery>) => void }) {
   const t = useTranslations("transactions.summary");
+  const period = usePeriod(query);
   const stats = useQuery(statistics(query));
   if (!stats.data) {
     // The register reports invalid filters, which fail here the same way.
@@ -195,7 +219,7 @@ function Summary({ query, apply }: { query: RegisterQuery; apply: (changes: Part
     { label: t("net"), value: formatEURCents(stats.data.netEurCents, { signed: true }) },
   ];
   return <Card size="sm" className="gap-3 px-4">
-    <h2 className="sr-only">{t("heading")}</h2>
+    <h2 className="text-sm font-medium">{period}{hasFilters(query) && <span className="font-normal text-muted-foreground"> {t("filtered")}</span>}</h2>
     <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
       {cells.map((cell) => <div key={cell.label} className="flex min-w-0 flex-col gap-0.5">
         <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -231,7 +255,8 @@ const registerPage = (query: RegisterQuery) => queryOptions({
 });
 
 const clearFilters: Partial<RegisterQuery> = Object.fromEntries(filterKeys.map((key) => [key, undefined]));
-const isFiltered = (query: RegisterQuery) => Object.values(summaryQuery(query)).some(Boolean);
+// hasFilters ignores the dates, because the register always covers a period.
+const hasFilters = (query: RegisterQuery) => Object.keys(summaryQuery(query)).some((key) => key !== "from" && key !== "to");
 
 // invalidFields reads the filters the server rejected from a register error.
 const invalidFields = (error: Error | null) => error instanceof ApiError ? error.fields : {};
@@ -272,11 +297,12 @@ function Filters({ query, accounts, categories, apply, timezone }: {
       <SelectCombobox id={`filter-${name}`} size="sm" options={options} {...invalid(name)} {...field}
         onChange={(value) => { field.onChange(value); void submit(); }} />} />;
   const error = (name: keyof FilterValues) => fields[name] && <FieldError id={`filter-${name}-error`} className="text-xs">{fields[name]}</FieldError>;
-  const filtered = isFiltered(query);
   const field = "w-auto shrink-0 gap-1";
   const thisMonth = todayIn(timezone).slice(0, 7);
   const shown = monthOf(query.from, query.to);
-  const showMonth = (month: string) => apply({ from: `${month}-01`, to: lastDay(month), page: undefined });
+  const allTime = !query.from && !query.to;
+  const clearable = hasFilters(query) || !allTime && shown === null;
+  const showMonth = (month: string) => apply({ ...monthRange(month), page: undefined });
   return <form role="search" aria-label={t("label")} className="flex flex-wrap items-start gap-2 px-4 pt-4 pb-2"
     onSubmit={(event) => { event.preventDefault(); void submit(); }}>
     <Field className="w-full gap-1 sm:w-52 2xl:w-80">
@@ -292,8 +318,20 @@ function Filters({ query, accounts, categories, apply, timezone }: {
       </InputGroup>
       {error("q")}
     </Field>
-    {/* Phones scroll the remaining filters sideways instead of stacking them. */}
-    <div className="flex items-start gap-2 max-sm:-mx-4 max-sm:w-[calc(100%+2rem)] max-sm:overflow-x-auto max-sm:px-4 max-sm:pb-0.5 sm:contents">
+    {/* Phones scroll the remaining filters sideways instead of stacking them.
+        The row is positioned so that it clips its visually hidden labels, which
+        would otherwise widen the whole page. */}
+    <div className="relative flex items-start gap-2 max-sm:-mx-4 max-sm:w-[calc(100%+2rem)] max-sm:overflow-x-auto max-sm:px-4 max-sm:pb-0.5 sm:contents">
+      <ButtonGroup aria-label={t("month")} className="shrink-0">
+        <Button type="button" size="icon-sm" variant="outline" aria-label={t("previousMonth")}
+          onClick={() => showMonth(shiftMonth(shown ?? thisMonth, -1))}><ChevronLeft aria-hidden="true" /></Button>
+        <Button type="button" size="sm" variant="outline" aria-pressed={shown === thisMonth} className="aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary/90"
+          onClick={() => showMonth(thisMonth)}>{t("thisMonth")}</Button>
+        <Button type="button" size="icon-sm" variant="outline" aria-label={t("nextMonth")}
+          onClick={() => showMonth(shiftMonth(shown ?? thisMonth, 1))}><ChevronRight aria-hidden="true" /></Button>
+        <Button type="button" size="sm" variant="outline" aria-pressed={allTime} className="aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary/90"
+          onClick={() => apply({ from: undefined, to: undefined, page: undefined })}>{t("allTime")}</Button>
+      </ButtonGroup>
       <Field className={field}>
         <InputGroup className="h-7 w-auto">
           <InputGroupAddon><InputGroupText className="text-xs text-faint">{t("from")}</InputGroupText></InputGroupAddon>
@@ -306,14 +344,6 @@ function Filters({ query, accounts, categories, apply, timezone }: {
         {error("from")}
         {error("to")}
       </Field>
-      <ButtonGroup aria-label={t("month")} className="shrink-0">
-        <Button type="button" size="icon-sm" variant="outline" aria-label={t("previousMonth")}
-          onClick={() => showMonth(shiftMonth(shown ?? thisMonth, -1))}><ChevronLeft aria-hidden="true" /></Button>
-        <Button type="button" size="sm" variant="outline" aria-pressed={shown === thisMonth} className="aria-pressed:bg-accent"
-          onClick={() => showMonth(thisMonth)}>{t("thisMonth")}</Button>
-        <Button type="button" size="icon-sm" variant="outline" aria-label={t("nextMonth")}
-          onClick={() => showMonth(shiftMonth(shown ?? thisMonth, 1))}><ChevronRight aria-hidden="true" /></Button>
-      </ButtonGroup>
       <Field className={cn(field, "w-36")}>
         <FieldLabel htmlFor="filter-account" className="sr-only">{t("account")}</FieldLabel>
         {select("account", [{ value: "", label: t("allAccounts") },
@@ -345,7 +375,7 @@ function Filters({ query, accounts, categories, apply, timezone }: {
       {query.batch && <Button type="button" size="sm" variant="outline" className="shrink-0" onClick={() => apply({ batch: undefined, page: undefined })}>
         {t("oneImport")}<X data-icon="inline-end" aria-hidden="true" /><span className="sr-only">{t("showAllImports")}</span>
       </Button>}
-      {filtered && <Button type="button" size="sm" variant="ghost" className="shrink-0 text-muted-foreground"
+      {clearable && <Button type="button" size="sm" variant="ghost" className="shrink-0 text-muted-foreground"
         onClick={() => apply(clearFilters)}>{t("clearAll")}</Button>}
     </div>
   </form>;
@@ -443,6 +473,7 @@ function Register({ query, apply, accounts, categories, edit, report, keyboard }
   const kind = useTranslations("common.kinds");
   const common = useTranslations("common.pagination");
   const page = useQuery(registerPage(query));
+  const period = usePeriod(query);
   // Selection belongs to the rows on screen, so a new page or filter clears it.
   const queryKey = JSON.stringify(query);
   const [selection, setSelection] = useState<{ key: string; rows: RowSelectionState }>({ key: queryKey, rows: {} });
@@ -525,13 +556,16 @@ function Register({ query, apply, accounts, categories, edit, report, keyboard }
   const current = page.data.page;
   const pages = Math.max(1, Math.ceil(total / pageSize));
   if (total === 0) {
-    if (isFiltered(query)) return <Empty>
+    const filtered = hasFilters(query);
+    if (filtered || query.from || query.to) return <Empty>
       <EmptyHeader>
-        <EmptyTitle>{t("register.noMatchesTitle")}</EmptyTitle>
-        <EmptyDescription>{t("register.noMatchesBody")}</EmptyDescription>
+        <EmptyTitle>{filtered ? t("register.noMatchesTitle") : t("register.emptyPeriodTitle", { period })}</EmptyTitle>
+        <EmptyDescription>{filtered ? t("register.noMatchesBody", { period })
+          : t.rich("register.emptyPeriodBody", { link: (chunks) => <Link href="/imports/">{chunks}</Link> })}</EmptyDescription>
       </EmptyHeader>
-      <EmptyContent>
-        <Button variant="outline" size="sm" onClick={() => apply(clearFilters)}>{t("register.clearFilters")}</Button>
+      <EmptyContent className="flex-row flex-wrap justify-center">
+        {(query.from || query.to) && <Button variant="outline" size="sm" onClick={() => apply({ from: undefined, to: undefined, page: undefined })}>{t("filters.allTime")}</Button>}
+        {filtered && <Button variant="outline" size="sm" onClick={() => apply(clearFilters)}>{t("register.clearFilters")}</Button>}
       </EmptyContent>
     </Empty>;
     return <Empty>
@@ -636,8 +670,8 @@ export function Transactions() {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
-  const query = readQuery(params);
   const timezone = useSession().data?.user?.timezone ?? "Europe/Bratislava";
+  const query = readQuery(params, todayIn(timezone).slice(0, 7));
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: listAccounts });
   const categories = useQuery({ queryKey: ["categories"], queryFn: listCategories });
   // The register and the totals load alongside accounts and categories
@@ -670,7 +704,9 @@ export function Transactions() {
 
   const apply = (changes: Partial<RegisterQuery>) => {
     const next = { ...query, ...changes };
-    router.replace(`${pathname}${registerSearch(next)}`, { scroll: false });
+    // Clearing every filter returns to the bare address and its current month.
+    const period = changes === clearFilters || next.from || next.to ? undefined : "all";
+    router.replace(`${pathname}${registerSearch({ ...next, period })}`, { scroll: false });
   };
   if (accounts.isPending || categories.isPending) return <Skeleton role="status" aria-label={t("register.loading")} className="h-96 rounded-2xl" />;
   if (accounts.isError) return <p role="alert" className="text-sm text-destructive">{accounts.error.message}</p>;

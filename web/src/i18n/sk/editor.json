@@ -33,7 +33,7 @@
   "recorded": "Suma {amount} je zaznamenaná na účte {account}.",
   "confirmedImport": "Import je potvrdený.",
   "deleted": "Transakcia je odstránená.",
-  "needsEurAccount": "Na ručné záznamy potrebujete účet v EUR. Najprv <link>pridajte účet</link>.",
+  "needsEurAccount": "Najprv potrebujete účet v EUR. <link>Pridajte účet</link>.",
   "type": "Typ",
   "fromAccount": "Z účtu",
   "account": "Účet",
@@ -53,9 +53,7 @@
   "category": "Kategória",
   "sameAsPurchase": "Rovnaká ako pri nákupe",
   "uncategorized": "Bez kategórie",
-  "payeeRule": "Podľa pravidla príjemcu",
   "refundCategoryHint": "Prepojené vrátenie platby musí mať jednu z kategórií nákupu.",
-  "categoryHint": "Bez pravidla zostanú nové záznamy bez kategórie.",
   "split": "Rozdelenie",
   "splitAcross": "Rozdeliť medzi kategórie",
   "splitHint": "Súčet častí sa musí rovnať sume.",
@@ -79,10 +77,9 @@
   "savingConfirming": "Ukladám a potvrdzujem",
   "saveConfirm": "Uložiť úpravy a potvrdiť import",
   "saveChanges": "Uložiť zmeny",
-  "saveEntry": "Uložiť záznam",
-  "newEntry": "Nový záznam",
+  "saveEntry": "Uložiť",
   "transaction": "Transakcia {id}",
-  "recordTitle": "Zaznamenať transakciu",
+  "recordTitle": "Pridať transakciu",
   "editTitle": "Upraviť transakciu",
   "recordDescription": "Ručne pridajte výdavok, príjem, prevod alebo vrátenie platby.",
   "importedDescription": "Zmeny sa týkajú tohto záznamu. Importovaný originál zostane nezmenený.",
@@ -100,5 +97,10 @@
     "create": "Vytvoriť pravidlo",
     "close": "Zavrieť",
     "notNow": "Teraz nie"
-  }
+  },
+  "shop": "Obchod alebo príjemca",
+  "moreOptions": "Ďalšie možnosti",
+  "commonCategories": "Časté kategórie",
+  "categoryFromRule": "Vyplnené podľa vášho pravidla pre tohto príjemcu.",
+  "categoryFromHistory": "Rovnaká kategória ako naposledy."
 }

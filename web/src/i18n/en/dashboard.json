@@ -61,7 +61,9 @@
     "noneInLast": "{count, plural, one {No spending in the last month.} other {No spending in the last # months.}}",
     "none": "No spending in {month}.",
     "uncategorized": "Uncategorized",
-    "other": "Other categories"
+    "other": "Other categories",
+    "setLimits": "Set monthly limits",
+    "changeLimits": "Change monthly limits"
   },
   "accounts": {
     "title": "Accounts",
@@ -84,7 +86,7 @@
   "showCurrent": "Show this month",
   "empty": {
     "title": "Add an account to start",
-    "body": "Record activity by hand or import a CSV file, and your monthly totals appear here.",
+    "body": "Add transactions by hand or import a CSV file, and your monthly totals appear here.",
     "addAccount": "Add an account",
     "import": "Import a file"
   },
@@ -100,6 +102,9 @@
     "byCategoryIn": "Spending by category, {period}",
     "showTransactions": ", show these transactions",
     "focus": ", show in recent activity",
-    "focused": "Showing {category} in recent activity."
+    "focused": "Showing {category} in recent activity.",
+    "ofLimit": "{spent} <muted>of {limit}</muted>",
+    "leftOfLimit": "{amount} left",
+    "overLimit": "{amount} over the limit"
   }
 }

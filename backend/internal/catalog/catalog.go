@@ -28,6 +28,7 @@ var (
 	ErrInvalidName = errors.New("enter a name of up to 100 characters")
 	ErrNameTaken   = errors.New("another entry already uses this name; merge them instead")
 	ErrProtected   = errors.New("Uncategorized cannot be renamed or merged away")
+	ErrNoLimit     = errors.New("Uncategorized cannot have a monthly limit")
 	ErrNotFound    = errors.New("entry not found")
 	ErrSameEntry   = errors.New("choose a different entry to merge into")
 )
@@ -157,7 +158,10 @@ func (k Kind) Merge(ctx context.Context, db dbgen.DBTX, source, target int64) er
 			"DELETE FROM categorization_rules WHERE payee_id = ?1 AND EXISTS (SELECT 1 FROM categorization_rules WHERE payee_id = ?2)",
 			"UPDATE categorization_rules SET payee_id = ?2 WHERE payee_id = ?1")
 	} else {
-		statements = append(statements, "UPDATE categorization_rules SET category_id = ?2 WHERE category_id = ?1")
+		// The target's own monthly limit wins when both categories have one.
+		statements = append(statements, "UPDATE categorization_rules SET category_id = ?2 WHERE category_id = ?1",
+			"UPDATE categories SET monthly_limit_cents = (SELECT monthly_limit_cents FROM categories WHERE id = ?1) "+
+				"WHERE id = ?2 AND monthly_limit_cents IS NULL AND normalized_name != '"+uncategorized+"'")
 	}
 	statements = append(statements, "DELETE FROM "+k.table+" WHERE id = ?1")
 	for _, statement := range statements {
@@ -167,6 +171,21 @@ func (k Kind) Merge(ctx context.Context, db dbgen.DBTX, source, target int64) er
 	}
 	_, err = db.ExecContext(ctx, "INSERT INTO "+k.aliases+" (normalized_name, "+k.column+") VALUES (?, ?)", sourceKey, target)
 	return err
+}
+
+// SetLimit changes a category's monthly limit in EUR cents. No value removes it.
+func SetLimit(ctx context.Context, q *dbgen.Queries, id int64, limit sql.NullInt64) error {
+	category, err := q.GetCategory(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if category.NormalizedName == uncategorized {
+		return ErrNoLimit
+	}
+	return q.SetCategoryLimit(ctx, dbgen.SetCategoryLimitParams{MonthlyLimitCents: limit, ID: id})
 }
 
 // Aliases lists the normalized names that resolve to each entity.

@@ -26,12 +26,9 @@ func TestNotificationEventUpgradePreservesDeliveryHistory(t *testing.T) {
 	}
 	// The generated queries target the latest schema, so the old schema is
 	// filled with plain SQL.
-	account, err := store.Queries.CreateAccount(ctx, dbgen.CreateAccountParams{Name: "Synthetic source", Currency: "USD"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	execSQL(t, store, "INSERT INTO accounts (id, name, currency) VALUES (4, 'Synthetic source', 'USD')")
 	batch := dbgen.ImportBatch{ID: 5}
-	execSQL(t, store, `INSERT INTO import_batches (id, source_account_id, filename) VALUES (5, ?, 'synthetic.csv')`, account.ID)
+	execSQL(t, store, `INSERT INTO import_batches (id, source_account_id, filename) VALUES (5, 4, 'synthetic.csv')`)
 	execSQL(t, store, `INSERT INTO notification_events (id, batch_id, kind, payload_json, idempotency_key, delivery_state, attempt_count, next_attempt_at, email_id)
 		VALUES (7, ?, 'import_review', '{"status":"needs_review"}', 'synthetic-key', 'delivered', 1, '2026-10-01T06:00:00Z', 'synthetic-email')`, batch.ID)
 	execSQL(t, store, `INSERT INTO notification_attempts (event_id, attempt_number, started_at, outcome, email_id)
@@ -64,7 +61,7 @@ func TestNotificationEventUpgradePreservesDeliveryHistory(t *testing.T) {
 	rows.Close()
 
 	execSQL(t, store, `INSERT INTO scheduled_jobs (id, kind, source_account_id, period_key, period_start_utc, period_end_utc, next_attempt_at)
-		VALUES (3, 'monthly_import', ?, '2026-09', '2026-08-31T22:00:00Z', '2026-09-30T22:00:00Z', '2026-10-01T04:00:00Z')`, account.ID)
+		VALUES (3, 'monthly_import', ?, '2026-09', '2026-08-31T22:00:00Z', '2026-09-30T22:00:00Z', '2026-10-01T04:00:00Z')`, 4)
 	// A job can fail before it creates a batch, and alerts once per failure.
 	execSQL(t, store, `INSERT INTO notification_events (job_id, kind, payload_json, idempotency_key, next_attempt_at)
 		VALUES (3, 'import_failure', '{}', 'synthetic-job-failure', '2026-10-01T04:00:00Z')`)

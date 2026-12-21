@@ -186,6 +186,8 @@ func TestTypeSafeMigrationDropsTheOpenAIKey(t *testing.T) {
 		"ALTER TABLE owner DROP COLUMN dividend_tax_percent", "ALTER TABLE owner DROP COLUMN interest_tax_percent",
 		"ALTER TABLE owner DROP COLUMN cashback_tax_percent", "ALTER TABLE scheduled_jobs DROP COLUMN report_to",
 		"ALTER TABLE scheduled_jobs DROP COLUMN report_from",
+		"ALTER TABLE accounts DROP COLUMN opening_balance_eur_cents", "ALTER TABLE accounts DROP COLUMN opening_balance_date",
+		"ALTER TABLE categories DROP COLUMN monthly_limit_cents",
 		"DELETE FROM schema_migrations WHERE version >= 11"} {
 		if _, err := tx.Exec(statement); err != nil {
 			t.Fatal(err)
@@ -224,7 +226,9 @@ func TestUserActivityMigrationStartsFromStoredSessions(t *testing.T) {
 	store, _, _ := testStore(t)
 	ctx := context.Background()
 	for _, statement := range []string{"ALTER TABLE users DROP COLUMN last_login_at", "ALTER TABLE users DROP COLUMN last_seen_at",
-		"DELETE FROM schema_migrations WHERE version = 22"} {
+		"ALTER TABLE accounts DROP COLUMN opening_balance_eur_cents", "ALTER TABLE accounts DROP COLUMN opening_balance_date",
+		"ALTER TABLE categories DROP COLUMN monthly_limit_cents",
+		"DELETE FROM schema_migrations WHERE version >= 22"} {
 		execSQL(t, store, statement)
 	}
 	execSQL(t, store, "INSERT INTO users (id, email, password_hash) VALUES (2, 'active@example.com', 'hash'), (3, 'idle@example.com', 'hash')")

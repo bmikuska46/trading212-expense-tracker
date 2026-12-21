@@ -3,8 +3,9 @@
     "name": "Account",
     "provider": "Source",
     "transactionCount": "Rows",
-    "balance": "Tracked",
-    "balanceEurCents": "In EUR"
+    "balance": "Balance",
+    "balanceEurCents": "In EUR",
+    "adjust": "Adjust"
   },
   "manual": "Manual",
   "add": {
@@ -16,14 +17,28 @@
     "hint": "For cash, bank or card accounts you record by hand. Trading 212 accounts appear once connected in Settings.",
     "adding": "Adding",
     "submit": "Add account",
-    "added": "Added {name}."
+    "added": "Added {name}.",
+    "balance": "Balance today",
+    "balanceHint": "Optional. Copy it from your bank app."
   },
-  "caption": "Balances show tracked activity from zero since each account was added, not the balance at your bank or broker.",
+  "caption": "Each balance is the amount you entered plus every transaction after it.",
   "total": "Total",
   "title": "Your accounts",
   "loading": "Loading accounts",
   "empty": {
     "title": "No accounts yet",
     "body": "Add one by hand, or connect Trading 212 in Settings."
+  },
+  "balance": {
+    "button": "Adjust balance",
+    "buttonFor": "Adjust the balance of {name}",
+    "title": "Adjust balance: {name}",
+    "description": "Enter what the account holds right now. This is not counted as income or spending.",
+    "label": "Balance today in {currency}",
+    "setOn": "Last entered on {date}.",
+    "invalid": "Enter an amount such as 1250.50.",
+    "save": "Save balance",
+    "saving": "Saving",
+    "saved": "The balance of {name} is now {amount}."
   }
 }

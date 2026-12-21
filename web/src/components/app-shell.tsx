@@ -156,7 +156,7 @@ function TopBar({ onSearch, onNew, setSlot, reviewCount }: {
       <div ref={setSlot} className="hidden items-center gap-2 md:flex" />
       <ThemeMenu />
       <Button onClick={onNew} aria-keyshortcuts="N" className="hidden md:inline-flex">
-        <Plus data-icon="inline-start" aria-hidden="true" />{t("new")}
+        <Plus data-icon="inline-start" aria-hidden="true" />{t("recordActivity")}
       </Button>
       <Button variant="outline" size="icon" className="md:hidden" onClick={onSearch} aria-label={t("searchAndCommands")}>
         <Search aria-hidden="true" />

@@ -1,17 +1,17 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { useTranslations } from "next-intl";
 import { useDocumentTitle } from "@/components/locale";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, ChevronRight, FileUp, Link2, PencilLine, type LucideIcon } from "lucide-react";
 import { setUp } from "@/lib/api";
 import { defaultTimezone } from "@/lib/format";
 import { showServerErrors } from "@/lib/forms";
 import { useSession, useSetSession } from "@/lib/session";
-import { IntegrationSettings } from "@/components/integration-settings";
+import { Trading212Settings } from "@/components/integration-settings";
 import { TimezoneSelect } from "@/components/timezone-select";
 import { alertClass, alertDescriptionClass, compactFields, footerClass, legendClass, PanelHeader } from "@/components/panel";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -89,19 +89,45 @@ function OwnerStep() {
   </Card>;
 }
 
-function IntegrationStep({ ownerEmail }: { ownerEmail: string }) {
-  const t = useTranslations("auth");
-  const router = useRouter();
+const choiceClass = cn("flex w-full items-center gap-3 rounded-xl border bg-card px-4 py-3.5 text-left transition-colors",
+  "hover:border-primary hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring");
+
+function Choice({ icon: Icon, title, body }: { icon: LucideIcon; title: string; body: string }) {
   return <>
-    <IntegrationSettings email={ownerEmail} owner />
-    <div className="flex flex-wrap gap-2">
-      <Button onClick={() => router.push("/accounts/")}>{t("continueToAccounts")}<ArrowRight data-icon="inline-end" aria-hidden="true" /></Button>
-      <Button variant="ghost" onClick={() => router.push("/")}>{t("skip")}</Button>
-    </div>
+    <Icon aria-hidden="true" className="size-5 shrink-0 text-primary" />
+    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <span className="font-medium">{title}</span>
+      <span className="text-sm text-muted-foreground">{body}</span>
+    </span>
+    <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-faint" />
   </>;
 }
 
-const steps = ["owner", "services"] as const;
+// StartStep asks how spending gets into the app and opens the page for it.
+// Only Trading 212 needs a key, so its form waits until it is chosen.
+function StartStep() {
+  const t = useTranslations("auth.start");
+  const [connecting, setConnecting] = useState(false);
+  if (connecting) return <>
+    <Trading212Settings />
+    <div className="flex flex-wrap gap-2">
+      <Button asChild><Link href="/">{t("done")}<ArrowRight data-icon="inline-end" aria-hidden="true" /></Link></Button>
+      <Button variant="ghost" onClick={() => setConnecting(false)}>{t("back")}</Button>
+    </div>
+  </>;
+  return <>
+    <ul className="flex flex-col gap-2">
+      <li><Link href="/accounts/" className={choiceClass}><Choice icon={PencilLine} title={t("manual")} body={t("manualBody")} /></Link></li>
+      <li><Link href="/imports/" className={choiceClass}><Choice icon={FileUp} title={t("file")} body={t("fileBody")} /></Link></li>
+      <li><button type="button" onClick={() => setConnecting(true)} className={choiceClass}>
+        <Choice icon={Link2} title={t("trading212")} body={t("trading212Body")} />
+      </button></li>
+    </ul>
+    <p className="text-xs text-muted-foreground">{t("later")}</p>
+  </>;
+}
+
+const steps = ["owner", "start"] as const;
 
 export function Onboarding() {
   const t = useTranslations("auth");
@@ -119,12 +145,15 @@ export function Onboarding() {
         </li>)}
       </ol>
       <div className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold tracking-tight">{owner ? t("connectServices") : t("setUp")}</h1>
+        <div className="flex items-start justify-between gap-3">
+          <h1 className="text-xl font-semibold tracking-tight">{owner ? t("start.title") : t("setUp")}</h1>
+          {owner && <Button asChild variant="ghost" size="sm" className="-mr-2"><Link href="/">{t("skip")}</Link></Button>}
+        </div>
         <p className="text-sm text-muted-foreground">
-          {owner ? t("servicesIntro") : t("ownerIntro")}
+          {owner ? t("start.intro") : t("ownerIntro")}
         </p>
       </div>
     </div>
-    {owner ? <IntegrationStep ownerEmail={owner.email} /> : <OwnerStep />}
+    {owner ? <StartStep /> : <OwnerStep />}
   </>;
 }

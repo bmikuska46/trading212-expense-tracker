@@ -32,12 +32,12 @@
     "noCategory": "Žiadna zodpovedajúca kategória"
   },
   "summary": {
-    "heading": "Súčty pre tieto filtre",
     "income": "Príjmy",
     "spending": "Výdavky",
     "net": "Bilancia",
     "afterRefunds": "po vrátení {amount}",
-    "topSpending": "Najväčšie výdavky"
+    "topSpending": "Najväčšie výdavky",
+    "filtered": "podľa vašich filtrov"
   },
   "filters": {
     "label": "Filtrovať transakcie",
@@ -66,7 +66,8 @@
     "month": "Mesiac",
     "previousMonth": "Predchádzajúci mesiac",
     "thisMonth": "Tento mesiac",
-    "nextMonth": "Nasledujúci mesiac"
+    "nextMonth": "Nasledujúci mesiac",
+    "allTime": "Celé obdobie"
   },
   "bulk": {
     "label": "Zmeniť vybrané transakcie",
@@ -94,14 +95,16 @@
     "fixFilters": "Upravte zvýraznené filtre.",
     "clearAll": "Zrušiť všetky",
     "emptyTitle": "Zatiaľ žiadne transakcie",
-    "emptyBody": "Zaznamenajte transakciu ručne alebo <link>importujte súbor CSV</link>.",
+    "emptyBody": "Pridajte transakciu ručne alebo <link>importujte súbor CSV</link>.",
     "caption": "{total, plural, one {Zobrazené {first}-{last} z # transakcie.} other {Zobrazené {first}-{last} z # transakcií.}} Ak chcete zmeniť viac transakcií naraz, vyberte ich riadky.",
     "range": "<b>{first}-{last}</b> z {total}",
     "pages": "Strany",
     "rows": "Riadky",
     "noMatchesTitle": "Žiadne zodpovedajúce transakcie",
-    "noMatchesBody": "Týmto filtrom nič nezodpovedá. Zmeňte ich alebo ich zrušte a uvidíte všetky transakcie.",
-    "clearFilters": "Zrušiť filtre"
+    "noMatchesBody": "Týmto filtrom v tomto období nič nezodpovedá. Zmeňte ich alebo ich zrušte.",
+    "clearFilters": "Zrušiť filtre",
+    "emptyPeriodTitle": "Žiadne transakcie, {period}",
+    "emptyPeriodBody": "Pridajte transakciu, <link>importujte súbor CSV</link> alebo si pozrite celé obdobie."
   },
   "categorize": {
     "allDone": "Všetky transakcie už majú kategóriu.",
@@ -109,5 +112,11 @@
     "remaining": "{count, plural, one {# transakcia zostala bez kategórie.} few {# transakcie zostali bez kategórie.} other {# transakcií zostalo bez kategórie.}}",
     "asking": "Pýtam sa Jeva",
     "button": "Kategorizovať s Jevom"
+  },
+  "period": {
+    "all": "Celé obdobie",
+    "range": "{from} až {to}",
+    "since": "Od {from}",
+    "until": "Do {to}"
   }
 }

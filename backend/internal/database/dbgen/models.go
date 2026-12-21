@@ -9,14 +9,16 @@ import (
 )
 
 type Account struct {
-	ID                  int64
-	Name                string
-	Currency            string
-	IntegrationProvider sql.NullString
-	ExternalAccountID   sql.NullString
-	OpeningBalanceMinor int64
-	Archived            int64
-	CreatedAt           string
+	ID                     int64
+	Name                   string
+	Currency               string
+	IntegrationProvider    sql.NullString
+	ExternalAccountID      sql.NullString
+	Archived               int64
+	CreatedAt              string
+	OpeningBalanceMinor    int64
+	OpeningBalanceEurCents int64
+	OpeningBalanceDate     string
 }
 
 type CategorizationRule struct {
@@ -29,9 +31,10 @@ type CategorizationRule struct {
 }
 
 type Category struct {
-	ID             int64
-	Name           string
-	NormalizedName string
+	ID                int64
+	Name              string
+	NormalizedName    string
+	MonthlyLimitCents sql.NullInt64
 }
 
 type CategoryAlias struct {

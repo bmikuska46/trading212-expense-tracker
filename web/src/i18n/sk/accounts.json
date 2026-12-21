@@ -4,7 +4,8 @@
     "provider": "Zdroj",
     "transactionCount": "Transakcie",
     "balance": "Zostatok",
-    "balanceEurCents": "V EUR"
+    "balanceEurCents": "V EUR",
+    "adjust": "Úprava"
   },
   "manual": "Manuálny",
   "add": {
@@ -16,14 +17,28 @@
     "hint": "Pre hotovostné, bankové alebo kartové účty, ktoré zapisujete ručne. Účty Trading 212 sa tu zobrazia po pripojení v nastaveniach.",
     "adding": "Pridávam",
     "submit": "Pridať účet",
-    "added": "Účet {name} bol pridaný."
+    "added": "Účet {name} bol pridaný.",
+    "balance": "Dnešný zostatok",
+    "balanceHint": "Nepovinné. Opíšte ho z aplikácie banky."
   },
-  "caption": "Zostatky zachytávajú sledované pohyby od nuly od pridania každého účtu, nie zostatok vo vašej banke alebo u brokera.",
+  "caption": "Každý zostatok je suma, ktorú ste zadali, plus všetky neskoršie transakcie.",
   "total": "Spolu",
   "title": "Vaše účty",
   "loading": "Načítavam účty",
   "empty": {
     "title": "Zatiaľ žiadne účty",
     "body": "Pridajte účet ručne alebo pripojte Trading 212 v nastaveniach."
+  },
+  "balance": {
+    "button": "Upraviť zostatok",
+    "buttonFor": "Upraviť zostatok účtu {name}",
+    "title": "Upraviť zostatok: {name}",
+    "description": "Zadajte, koľko je na účte práve teraz. Nezapočíta sa to ako príjem ani výdavok.",
+    "label": "Dnešný zostatok v {currency}",
+    "setOn": "Naposledy zadaný {date}.",
+    "invalid": "Zadajte sumu, napríklad 1250,50.",
+    "save": "Uložiť zostatok",
+    "saving": "Ukladám",
+    "saved": "Zostatok účtu {name} je teraz {amount}."
   }
 }

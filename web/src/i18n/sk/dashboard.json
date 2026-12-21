@@ -61,7 +61,9 @@
     "noneInLast": "{count, plural, one {Za posledný # mesiac nie sú žiadne výdavky.} few {Za posledné # mesiace nie sú žiadne výdavky.} other {Za posledných # mesiacov nie sú žiadne výdavky.}}",
     "none": "Za {month} nie sú žiadne výdavky.",
     "uncategorized": "Bez kategórie",
-    "other": "Ostatné kategórie"
+    "other": "Ostatné kategórie",
+    "setLimits": "Nastaviť mesačné limity",
+    "changeLimits": "Zmeniť mesačné limity"
   },
   "accounts": {
     "title": "Účty",
@@ -100,6 +102,9 @@
     "byCategoryIn": "Výdavky podľa kategórií, {period}",
     "showTransactions": ", zobraziť tieto transakcie",
     "focus": ", zobraziť v posledných transakciách",
-    "focused": "V posledných transakciách je kategória {category}."
+    "focused": "V posledných transakciách je kategória {category}.",
+    "ofLimit": "{spent} <muted>z {limit}</muted>",
+    "leftOfLimit": "Zostáva {amount}",
+    "overLimit": "{amount} nad limitom"
   }
 }

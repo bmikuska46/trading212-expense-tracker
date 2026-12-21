@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"budget-tracking/backend/internal/catalog"
 	"budget-tracking/backend/internal/database/dbgen"
@@ -20,6 +21,8 @@ type entityView struct {
 	Aliases          []string `json:"aliases"`
 	// System marks Uncategorized, which cannot be renamed or merged away.
 	System bool `json:"system,omitempty"`
+	// MonthlyLimitCents is the spending the owner allows a category per month.
+	MonthlyLimitCents *int64 `json:"monthlyLimitCents,omitempty"`
 	// Rule fields are set for payees with a categorization rule.
 	RuleID           *int64 `json:"ruleId,omitempty"`
 	RuleCategoryID   *int64 `json:"ruleCategoryId,omitempty"`
@@ -65,7 +68,8 @@ func (a *api) listCategories(w http.ResponseWriter, r *http.Request, _ *session)
 	views := make([]entityView, 0, len(rows))
 	for _, row := range rows {
 		views = append(views, entityView{ID: row.ID, Name: row.Name, TransactionCount: row.TransactionCount,
-			Aliases: aliasesOrEmpty(aliases, row.ID), System: row.NormalizedName == "uncategorized"})
+			Aliases: aliasesOrEmpty(aliases, row.ID), System: row.NormalizedName == "uncategorized",
+			MonthlyLimitCents: nullID(row.MonthlyLimitCents)})
 	}
 	writeJSON(w, http.StatusOK, map[string][]entityView{"categories": views})
 }
@@ -133,6 +137,8 @@ func catalogFailure(w http.ResponseWriter, err error, operation string) {
 		writeFieldErrors(w, map[string]string{"targetId": "Choose a different entry"})
 	case errors.Is(err, catalog.ErrProtected):
 		writeError(w, http.StatusConflict, "Uncategorized cannot be renamed or merged away")
+	case errors.Is(err, catalog.ErrNoLimit):
+		writeError(w, http.StatusConflict, "Uncategorized cannot have a monthly limit")
 	case errors.Is(err, catalog.ErrNotFound):
 		writeError(w, http.StatusNotFound, "Entry not found")
 	default:
@@ -209,6 +215,36 @@ func renameEntity(kind catalog.Kind) func(*api, http.ResponseWriter, *http.Reque
 		}
 		writeJSON(w, http.StatusOK, entityView{ID: id, Name: name, Aliases: []string{}})
 	}
+}
+
+// setCategoryLimit saves a category's monthly limit in euros. An empty limit
+// removes it.
+func (a *api) setCategoryLimit(w http.ResponseWriter, r *http.Request, _ *session) {
+	id, ok := pathID(w, r, "Category")
+	if !ok {
+		return
+	}
+	var input struct {
+		Limit string `json:"limit"`
+	}
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	var limit sql.NullInt64
+	if value := strings.TrimSpace(input.Limit); value != "" {
+		amount, err := ledger.ParseMoney(value, "EUR")
+		if err != nil || amount.Minor() <= 0 {
+			writeFieldErrors(w, map[string]string{"limit": "Enter an amount above zero with up to 2 decimals"})
+			return
+		}
+		limit = sql.NullInt64{Int64: amount.Minor(), Valid: true}
+	}
+	err := a.inTx(r.Context(), func(q txn) error { return catalog.SetLimit(r.Context(), q.Queries, id, limit) })
+	if err != nil {
+		catalogFailure(w, err, "save monthly limit")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func mergeEntity(kind catalog.Kind) func(*api, http.ResponseWriter, *http.Request, *session) {

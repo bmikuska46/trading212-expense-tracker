@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Autocomplete } from "@base-ui/react";
 import { Controller, useFieldArray, useForm, useWatch, type Path } from "react-hook-form";
 import { Plus, Trash2 } from "lucide-react";
@@ -13,6 +13,7 @@ import {
 } from "@/lib/api";
 import { formatEURCents, formatMoney, todayIn } from "@/lib/format";
 import { showServerErrors } from "@/lib/forms";
+import { useSession } from "@/lib/session";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { cn } from "@/lib/utils";
 import { alertClass, alertDescriptionClass, compactFields, legendClass } from "@/components/panel";
@@ -56,7 +57,7 @@ function magnitude(amount: string): string {
 
 // When editing, an empty category means Uncategorized, so that category is
 // shown as the empty choice rather than listed twice.
-function initialValues(detail: TransactionDetail | undefined, accounts: Account[], account: number | undefined, timezone: string, uncategorized: number | undefined): Values {
+function initialValues(detail: TransactionDetail | undefined, accounts: Account[], account: number | undefined, last: number | undefined, timezone: string, uncategorized: number | undefined): Values {
   if (detail) {
     return {
       kind: detail.kind, accountId: String(detail.accountId), toAccountId: "", date: detail.date, amount: magnitude(detail.amount),
@@ -64,7 +65,7 @@ function initialValues(detail: TransactionDetail | undefined, accounts: Account[
       notes: detail.notes, splits: detail.splits.map((split) => ({ categoryId: String(split.categoryId), amount: magnitude(split.amount), notes: split.notes })),
     };
   }
-  const initial = accounts.find((item) => item.id === account) ?? accounts[0];
+  const initial = accounts.find((item) => item.id === account) ?? accounts.find((item) => item.id === last) ?? accounts[0];
   return {
     kind: "expense", accountId: initial ? String(initial.id) : "", toAccountId: "", date: todayIn(timezone), amount: "", payee: "",
     categoryId: "", refundOf: "", notes: "", splits: [],
@@ -88,7 +89,70 @@ function toInput(values: Values, revision: number | undefined): TransactionInput
   };
 }
 
+// The account of the last recorded entry is the best guess for the next one.
+// Account numbers repeat between users, so each user has their own key.
+const lastAccountKey = (email: string) => `last-account:${email}`;
+
+function readLastAccount(email: string | undefined): number | undefined {
+  try {
+    return Number(email && localStorage.getItem(lastAccountKey(email))) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeLastAccount(email: string | undefined, id: number) {
+  try {
+    if (email) localStorage.setItem(lastAccountKey(email), String(id));
+  } catch {
+    // Browsers can block storage, which only costs the preselection.
+  }
+}
+
+type Suggestion = { categoryId: number; source: "rule" | "history" };
+
+// suggestedCategory looks up how a known payee is usually filed. A rule wins
+// over the category of the latest transaction.
+const suggestedCategory = (payee: string, kind: Kind, uncategorized: number | undefined) => queryOptions({
+  queryKey: ["payees", "suggested-category", payee, kind],
+  queryFn: async ({ signal }): Promise<Suggestion | null> => {
+    const { payees } = await listPayees({ q: payee, pageSize: 20 }, { signal });
+    const match = payees.find((item) => sameName(item.name, payee));
+    if (!match) return null;
+    if (match.ruleCategoryId) return { categoryId: match.ruleCategoryId, source: "rule" };
+    const { transactions } = await listTransactions({ payee: String(match.id), kind, pageSize: "1" }, { signal });
+    const last = transactions[0]?.categoryId;
+    return last && last !== uncategorized ? { categoryId: last, source: "history" } : null;
+  },
+  staleTime: 30_000,
+});
+
+const quickCategoryCount = 6;
+
+// QuickCategories offers the categories used most in recent expenses. A new
+// ledger falls back to the order in which the categories were created, which
+// starts with everyday ones.
+function QuickCategories({ categories, value, onPick }: { categories: Entity[]; value: string; onPick: (id: string) => void }) {
+  const t = useTranslations("editor");
+  const query = { kind: "expense", pageSize: "100" };
+  const recent = useQuery({ queryKey: ["transactions", query], queryFn: ({ signal }) => listTransactions(query, { signal }), staleTime: 60_000 });
+  const common = useMemo(() => {
+    const uses = new Map<number, number>();
+    for (const { categoryId } of recent.data?.transactions ?? []) if (categoryId) uses.set(categoryId, (uses.get(categoryId) ?? 0) + 1);
+    return categories.filter((category) => !category.system)
+      .sort((a, b) => (uses.get(b.id) ?? 0) - (uses.get(a.id) ?? 0) || a.id - b.id).slice(0, quickCategoryCount);
+  }, [categories, recent.data]);
+  // Waiting keeps the buttons from changing places under the pointer.
+  if (recent.isPending) return <div className="h-7" />;
+  return <div role="group" aria-label={t("commonCategories")} className="flex flex-wrap gap-1.5">
+    {common.map((category) => <Button key={category.id} type="button" size="sm" variant="outline" className="aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary/90"
+      aria-pressed={value === String(category.id)} onClick={() => onPick(String(category.id))}>{category.name}</Button>)}
+  </div>;
+}
+
 type PayeeOption = { name: string; create?: boolean };
+
+const sameName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" }) === 0;
 
 // PayeeInput searches existing payees while still accepting a new name, which
 // the server creates or matches to an equivalent one. A name with no match is
@@ -106,7 +170,7 @@ function PayeeInput({ id, value, onChange, invalid, describedBy }: {
     staleTime: 30_000,
   });
   const matches: PayeeOption[] = (payees.data?.payees ?? []).map((payee) => ({ name: payee.name }));
-  const known = matches.some((payee) => payee.name.localeCompare(query, undefined, { sensitivity: "base" }) === 0);
+  const known = matches.some((payee) => sameName(payee.name, query));
   const options = query && !known ? [...matches, { name: query, create: true }] : matches;
   return <Autocomplete.Root items={options} filter={null} value={value} onValueChange={onChange} itemToStringValue={(option) => option.name}
     autoHighlight openOnInputClick>
@@ -206,7 +270,11 @@ function EditorForm({ detail, accounts, categories, account, timezone, onDone, o
   const converted = Boolean(detail?.conversion);
   const eligible = accounts.filter((item) => item.currency === currency && (!item.archived || item.id === detail?.accountId));
   const uncategorized = categories.find((category) => category.system);
-  const form = useForm<Values>({ defaultValues: initialValues(detail, eligible, account, timezone, uncategorized?.id) });
+  const email = useSession().data?.user?.email;
+  const [lastAccount] = useState(() => readLastAccount(email));
+  const form = useForm<Values>({ defaultValues: initialValues(detail, eligible, account, lastAccount, timezone, uncategorized?.id) });
+  // Notes and splits are rare in a new entry, so they wait behind a button.
+  const [more, setMore] = useState(Boolean(detail));
   const splits = useFieldArray({ control: form.control, name: "splits" });
   const { errors, isDirty } = form.formState;
   useEffect(() => {
@@ -223,6 +291,13 @@ function EditorForm({ detail, accounts, categories, account, timezone, onDone, o
   const outgoing = (detail?.conversion?.originalAmount ?? detail?.amount)?.startsWith("-");
   const choices = converted ? allowed.filter((value) => value === "transfer" || (outgoing ? value === "expense" : value !== "expense")) : allowed;
   const splitting = (kind === "expense" || kind === "income") && splits.fields.length > 0;
+  // A new purchase takes the category this payee usually has until the user picks one.
+  const [picked, setPicked] = useState(false);
+  const suggests = !detail && !picked && (kind === "expense" || kind === "income");
+  const payeeName = useDebouncedValue(payee.trim());
+  const suggestion = useQuery({ ...suggestedCategory(payeeName, kind, uncategorized?.id), enabled: suggests && payeeName !== "" });
+  const suggested = suggests && payeeName !== "" && payeeName === payee.trim() ? suggestion.data ?? null : null;
+  const effectiveCategory = (value: string) => suggested ? String(suggested.categoryId) : value;
 
   const refresh = () => {
     for (const key of ledgerQueries) void client.invalidateQueries({ queryKey: [key] });
@@ -236,11 +311,16 @@ function EditorForm({ detail, accounts, categories, account, timezone, onDone, o
   const save = useMutation({
     mutationFn: async ({ values, confirmImport }: { values: Values; confirmImport: boolean }) => {
       const input = toInput(values, detail?.revision);
+      if (suggests && input.payee && input.categoryId === null && input.splits.length === 0) {
+        const found = await client.fetchQuery(suggestedCategory(input.payee, input.kind, uncategorized?.id)).catch(() => null);
+        input.categoryId = found?.categoryId ?? null;
+      }
       if (!detail) return { transaction: await createTransaction(input), ruleSuggestion: null };
       return updateTransaction(detail.id, confirmImport ? { ...input, confirmImport } : input);
     },
     onSuccess: (result, { confirmImport }) => {
       if (detail) patchRegister(client, (row) => row.id === result.transaction.id ? result.transaction : row);
+      else writeLastAccount(email, result.transaction.accountId);
       refresh();
       if (confirmImport) {
         void client.invalidateQueries({ queryKey: ["import"] });
@@ -282,6 +362,45 @@ function EditorForm({ detail, accounts, categories, account, timezone, onDone, o
           </RadioGroup>
           {errors.kind && <FieldError>{errors.kind.message}</FieldError>}
         </FieldSet>} />
+      <Field data-invalid={Boolean(errors.amount)}>
+        <FieldLabel htmlFor="editor-amount">{t("amountIn", { currency })}</FieldLabel>
+        <Input id="editor-amount" inputMode="decimal" className={cn(inputClass, "tabular-nums")} autoComplete="off" placeholder={t("amountPlaceholder")} aria-invalid={Boolean(errors.amount)}
+          readOnly={converted} aria-describedby={describe("editor-amount", errors.amount, converted)}
+          {...form.register("amount", { required: t("enterAmount"), pattern: { value: amountPattern, message: t("amountFormat") } })} />
+        {converted && <FieldDescription id="editor-amount-description">{t("convertedHint")}</FieldDescription>}
+        {errors.amount && <FieldError id="editor-amount-error">{errors.amount.message}</FieldError>}
+      </Field>
+      {kind !== "transfer" && <Controller control={form.control} name="payee" render={({ field }) =>
+        <Field data-invalid={Boolean(errors.payee)}>
+          <FieldLabel htmlFor="editor-payee">{kind === "expense" ? t("shop") : t("payee")}</FieldLabel>
+          <PayeeInput id="editor-payee" value={field.value} onChange={field.onChange} invalid={Boolean(errors.payee)}
+            describedBy={describe("editor-payee", errors.payee, Boolean(detail))} />
+          {detail && <FieldDescription id="editor-payee-description">{t("payeeHint")}</FieldDescription>}
+          {errors.payee && <FieldError id="editor-payee-error">{errors.payee.message}</FieldError>}
+        </Field>} />}
+      {kind === "refund" && <Controller control={form.control} name="refundOf" render={({ field }) =>
+        <RefundTarget value={field.value} onChange={field.onChange} payee={payee} current={detail?.refundOfTransaction ?? null}
+          invalid={Boolean(errors.refundOf)} />} />}
+      {errors.refundOf && <FieldError className="sm:col-span-2">{errors.refundOf.message}</FieldError>}
+      {kind !== "transfer" && !splitting && <Field data-invalid={Boolean(errors.categoryId)} className="sm:col-span-2">
+        <FieldLabel htmlFor="editor-category">{t("category")}</FieldLabel>
+        <Controller control={form.control} name="categoryId" render={({ field }) => {
+          const pick = (value: string) => { setPicked(true); field.onChange(value); };
+          return <>
+            <SelectCombobox id="editor-category" size="sm" className="w-full" aria-invalid={Boolean(errors.categoryId)}
+              aria-describedby={describe("editor-category", errors.categoryId, kind === "refund" || suggested !== null)} {...field}
+              value={effectiveCategory(field.value)} onChange={pick}
+              options={[{ value: "", label: kind === "refund" ? t("sameAsPurchase") : detail ? uncategorized?.name ?? t("uncategorized") : t("chooseCategory") },
+                ...categories.filter((category) => !detail || kind === "refund" || category !== uncategorized)
+                  .map((category) => ({ value: String(category.id), label: category.name }))]} />
+            {!detail && kind === "expense" && !suggested && <QuickCategories categories={categories} value={field.value} onPick={pick} />}
+          </>;
+        }} />
+        {(kind === "refund" || suggested) && <FieldDescription id="editor-category-description">
+          {kind === "refund" ? t("refundCategoryHint") : suggested?.source === "rule" ? t("categoryFromRule") : t("categoryFromHistory")}
+        </FieldDescription>}
+        {errors.categoryId && <FieldError id="editor-category-error">{errors.categoryId.message}</FieldError>}
+      </Field>}
       <Field data-invalid={Boolean(errors.accountId)}>
         <FieldLabel htmlFor="editor-account">{kind === "transfer" && !linkedTransfer ? t("fromAccount") : t("account")}</FieldLabel>
         <Controller control={form.control} name="accountId" rules={{ required: t("chooseAccountError") }} render={({ field }) =>
@@ -308,44 +427,11 @@ function EditorForm({ detail, accounts, categories, account, timezone, onDone, o
           {...form.register("date", { required: t("enterDate") })} />
         {errors.date && <FieldError id="editor-date-error">{errors.date.message}</FieldError>}
       </Field>
-      <Field data-invalid={Boolean(errors.amount)}>
-        <FieldLabel htmlFor="editor-amount">{t("amountIn", { currency })}</FieldLabel>
-        <Input id="editor-amount" inputMode="decimal" className={cn(inputClass, "tabular-nums")} autoComplete="off" placeholder={t("amountPlaceholder")} aria-invalid={Boolean(errors.amount)}
-          readOnly={converted} aria-describedby={describe("editor-amount", errors.amount, converted)}
-          {...form.register("amount", { required: t("enterAmount"), pattern: { value: amountPattern, message: t("amountFormat") } })} />
-        {converted && <FieldDescription id="editor-amount-description">{t("convertedHint")}</FieldDescription>}
-        {errors.amount && <FieldError id="editor-amount-error">{errors.amount.message}</FieldError>}
-      </Field>
-      {kind !== "transfer" && <Controller control={form.control} name="payee" render={({ field }) =>
-        <Field data-invalid={Boolean(errors.payee)}>
-          <FieldLabel htmlFor="editor-payee">{t("payee")}</FieldLabel>
-          <PayeeInput id="editor-payee" value={field.value} onChange={field.onChange} invalid={Boolean(errors.payee)}
-            describedBy={describe("editor-payee", errors.payee, true)} />
-          <FieldDescription id="editor-payee-description">{t("payeeHint")}</FieldDescription>
-          {errors.payee && <FieldError id="editor-payee-error">{errors.payee.message}</FieldError>}
-        </Field>} />}
-      {kind === "refund" && <Controller control={form.control} name="refundOf" render={({ field }) =>
-        <RefundTarget value={field.value} onChange={field.onChange} payee={payee} current={detail?.refundOfTransaction ?? null}
-          invalid={Boolean(errors.refundOf)} />} />}
-      {errors.refundOf && <FieldError className="sm:col-span-2">{errors.refundOf.message}</FieldError>}
-      {kind !== "transfer" && !splitting && <Field data-invalid={Boolean(errors.categoryId)}>
-        <FieldLabel htmlFor="editor-category">{t("category")}</FieldLabel>
-        <Controller control={form.control} name="categoryId" render={({ field }) =>
-          <SelectCombobox id="editor-category" size="sm" className="w-full" aria-invalid={Boolean(errors.categoryId)}
-            aria-describedby={describe("editor-category", errors.categoryId, true)} {...field}
-            options={[{ value: "", label: kind === "refund" ? t("sameAsPurchase") : detail ? uncategorized?.name ?? t("uncategorized") : t("payeeRule") },
-              ...categories.filter((category) => !detail || kind === "refund" || category !== uncategorized)
-                .map((category) => ({ value: String(category.id), label: category.name }))]} />} />
-        <FieldDescription id="editor-category-description">
-          {kind === "refund" ? t("refundCategoryHint") : t("categoryHint")}
-        </FieldDescription>
-        {errors.categoryId && <FieldError id="editor-category-error">{errors.categoryId.message}</FieldError>}
-      </Field>}
-      {(kind === "expense" || kind === "income") && <FieldSet className="sm:col-span-2">
+      {(more || splitting) && (kind === "expense" || kind === "income") && <FieldSet className="sm:col-span-2">
         <FieldLegend variant="label" className={labelLegend}>{t("split")}</FieldLegend>
         {splits.fields.length === 0 ? <div className="flex flex-wrap items-center gap-3">
           <Button type="button" variant="outline" size="sm" onClick={() => {
-            const category = form.getValues("categoryId");
+            const category = effectiveCategory(form.getValues("categoryId"));
             splits.replace([{ categoryId: category, amount: form.getValues("amount").trim(), notes: "" }, { categoryId: "", amount: "", notes: "" }]);
           }}><Plus data-icon="inline-start" aria-hidden="true" />{t("splitAcross")}</Button>
           <span className="text-xs text-muted-foreground">{t("splitHint")}</span>
@@ -383,12 +469,14 @@ function EditorForm({ detail, accounts, categories, account, timezone, onDone, o
           {errors.splits?.root?.message && <FieldError>{errors.splits.root.message}</FieldError>}
         </div>}
       </FieldSet>}
-      <Field data-invalid={Boolean(errors.notes)} className="sm:col-span-2">
+      {more ? <Field data-invalid={Boolean(errors.notes)} className="sm:col-span-2">
         <FieldLabel htmlFor="editor-notes">{t("notes")}</FieldLabel>
         <Input id="editor-notes" className={inputClass} maxLength={1000} autoComplete="off" aria-invalid={Boolean(errors.notes)}
           aria-describedby={describe("editor-notes", errors.notes)} {...form.register("notes")} />
         {errors.notes && <FieldError id="editor-notes-error">{errors.notes.message}</FieldError>}
-      </Field>
+      </Field> : <Button type="button" variant="ghost" size="sm" className="justify-self-start text-muted-foreground sm:col-span-2" onClick={() => setMore(true)}>
+        <Plus data-icon="inline-start" aria-hidden="true" />{t("moreOptions")}
+      </Button>}
     </FieldGroup>
     {detail && detail.refunds.length > 0 && <p className="text-xs text-muted-foreground">
       {t("refunded", { amount: formatMoney(detail.refundedTotal, detail.currency), count: detail.refunds.length })}
@@ -451,16 +539,22 @@ export function TransactionEditor({ target, onClose, accounts, categories, accou
   return <Dialog open={target !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
     <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl"
       onInteractOutside={keepDirty} onEscapeKeyDown={keepDirty}
-      onOpenAutoFocus={() => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
+      onOpenAutoFocus={(event) => {
+        opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        const amount = document.getElementById("editor-amount");
+        if (id !== undefined || !amount) return;
+        event.preventDefault();
+        amount.focus();
+      }}
       onCloseAutoFocus={(event) => {
         if (!opener.current?.isConnected) return;
         event.preventDefault();
         opener.current.focus({ focusVisible: true });
       }}>
       <DialogHeader className="gap-1.5 pb-1">
-        <p className={legendClass}>{id === undefined ? t("newEntry") : t("transaction", { id })}</p>
+        {id !== undefined && <p className={legendClass}>{t("transaction", { id })}</p>}
         <DialogTitle>{id === undefined ? t("recordTitle") : t("editTitle")}</DialogTitle>
-        <DialogDescription className="text-xs">
+        <DialogDescription className={id === undefined ? "sr-only" : "text-xs"}>
           {id === undefined ? t("recordDescription") : detail.data?.imported ? t("importedDescription") : t("editDescription")}
         </DialogDescription>
         {detail.data && detail.data.reviewStatus !== "confirmed" && <Badge variant={detail.data.reviewStatus === "source_conflict" ? "destructive" : "warning"}>

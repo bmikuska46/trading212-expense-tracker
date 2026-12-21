@@ -9,7 +9,7 @@ import { useTranslations } from "next-intl";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { ArrowDownToLine, ArrowLeftRight, CalendarDays, ChevronLeft, ChevronRight, ChevronRight as Chevron, Split, X } from "lucide-react";
 import {
-  ApiError, getDashboard, getStatistics, listAccounts, listTransactions, registerSearch,
+  ApiError, getDashboard, getStatistics, listAccounts, listCategories, listTransactions, registerSearch,
   type Dashboard as DashboardData, type DashboardQuery, type RegisterQuery, type Statistics, type Transaction,
 } from "@/lib/api";
 import { CategoryList, CategoryTile, categoryIcon, type CategorySlice } from "@/components/category-list";
@@ -333,23 +333,26 @@ function categoryColors(yearly: Statistics) {
 }
 
 // toSlices keeps the categories with the most spending in the period and
-// folds the rest into Other. Categories whose refunds exceeded their
+// folds the rest into Other. A category with a limit always gets its own
+// row, so a limit can never disappear into Other. Categories whose refunds exceeded their
 // expenses have no share to show and stay out of the list.
-function toSlices(stats: Statistics, colors: Map<string, number>, names: { uncategorized: string; other: string }): CategorySlice[] {
+function toSlices(stats: Statistics, colors: Map<string, number>, names: { uncategorized: string; other: string }, limits: Map<number, number>): CategorySlice[] {
   const spent = stats.categories.filter((line) => line.spendingEurCents > 0);
-  const top = spent.slice(0, topCategories);
+  const limitOf = (id: number | null) => (id === null ? undefined : limits.get(id)) ?? null;
+  const top = spent.filter((line, index) => index < topCategories || limitOf(line.categoryId) !== null);
   const taken = new Set(top.map((line) => colors.get(sliceKey(line.categoryId))).filter((slot) => slot !== undefined));
   const free = Array.from({ length: topCategories }, (_, slot) => slot).filter((slot) => !taken.has(slot));
   const slices = top.map((line) => {
     const key = sliceKey(line.categoryId);
-    const slot = colors.get(key) ?? free.shift() ?? 0;
+    const slot = colors.get(key) ?? free.shift();
     return {
       key, name: line.categoryId === null ? names.uncategorized : line.categoryName, cents: line.spendingEurCents,
-      color: `var(--series-${slot + 1})`, categoryId: line.categoryId, other: false,
+      color: slot === undefined ? "var(--chart-3)" : `var(--series-${slot + 1})`, categoryId: line.categoryId, other: false,
+      limitCents: limitOf(line.categoryId),
     };
   });
-  const rest = spent.slice(topCategories).reduce((sum, line) => sum + line.spendingEurCents, 0);
-  if (rest > 0) slices.push({ key: "other", name: names.other, cents: rest, color: "var(--chart-3)", categoryId: null, other: true });
+  const rest = spent.filter((line) => !top.includes(line)).reduce((sum, line) => sum + line.spendingEurCents, 0);
+  if (rest > 0) slices.push({ key: "other", name: names.other, cents: rest, color: "var(--chart-3)", categoryId: null, other: true, limitCents: null });
   return slices;
 }
 
@@ -364,7 +367,12 @@ function SpendingPanel({ month, account, focus, onFocus }: {
   const year = ranges[ranges.length - 1];
   const stats = useQuery({ ...statisticsQuery({ from: period.from, to: period.to, account }), placeholderData: keepPreviousData });
   const yearly = useQuery(statisticsQuery({ from: year.from, to: year.to, account }));
-  const slices = stats.data && yearly.data ? toSlices(stats.data, categoryColors(yearly.data), { uncategorized: t("uncategorized"), other: t("other") }) : [];
+  // A limit covers one month and all accounts, so other views leave it out.
+  const limited = !account && single.some((item) => item.value === period.value);
+  const categories = useQuery({ queryKey: ["categories"], queryFn: listCategories });
+  const limits = new Map((limited ? categories.data ?? [] : []).flatMap((category) => category.monthlyLimitCents ? [[category.id, category.monthlyLimitCents] as const] : []));
+  const slices = stats.data && yearly.data
+    ? toSlices(stats.data, categoryColors(yearly.data), { uncategorized: t("uncategorized"), other: t("other") }, limits) : [];
 
   return <Card size="sm" className="h-full gap-0 py-0">
     <PanelHeader title={t("title")} action={
@@ -394,6 +402,9 @@ function SpendingPanel({ month, account, focus, onFocus }: {
             from: period.from, to: period.to, period: period.label,
           })}
           href={(category) => `/transactions/${registerSearch({ from: period.from, to: period.to, account, category: category === null ? undefined : String(category) })}`} />
+        {limited && <Link href="/categories/" className="mx-4 mb-3 inline-block text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground">
+          {limits.size > 0 ? t("changeLimits") : t("setLimits")}
+        </Link>}
       </div>)}
     <p aria-live="polite" className="sr-only">{focus ? charts("focused", { category: focus.name }) : ""}</p>
   </Card>;

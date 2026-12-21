@@ -33,7 +33,7 @@
   "recorded": "Recorded {amount} in {account}.",
   "confirmedImport": "Confirmed the import.",
   "deleted": "Deleted the transaction.",
-  "needsEurAccount": "Manual entries need a EUR account. <link>Add an account</link> first.",
+  "needsEurAccount": "You need an account in EUR first. <link>Add an account</link>.",
   "type": "Type",
   "fromAccount": "From account",
   "account": "Account",
@@ -53,9 +53,7 @@
   "category": "Category",
   "sameAsPurchase": "Same as the purchase",
   "uncategorized": "Uncategorized",
-  "payeeRule": "Use the payee's rule",
   "refundCategoryHint": "A linked refund must use one of the purchase's categories.",
-  "categoryHint": "Without a rule, new entries are Uncategorized.",
   "split": "Split",
   "splitAcross": "Split across categories",
   "splitHint": "Parts must add up to the amount.",
@@ -79,10 +77,9 @@
   "savingConfirming": "Saving and confirming",
   "saveConfirm": "Save edits and confirm import",
   "saveChanges": "Save changes",
-  "saveEntry": "Save entry",
-  "newEntry": "New entry",
+  "saveEntry": "Save",
   "transaction": "Transaction {id}",
-  "recordTitle": "Record activity",
+  "recordTitle": "Add transaction",
   "editTitle": "Edit transaction",
   "recordDescription": "Add an expense, income, transfer or refund by hand.",
   "importedDescription": "Changes apply to this ledger entry. The imported original stays as it was.",
@@ -100,5 +97,10 @@
     "create": "Create rule",
     "close": "Close",
     "notNow": "Not now"
-  }
+  },
+  "shop": "Shop or payee",
+  "moreOptions": "More options",
+  "commonCategories": "Common categories",
+  "categoryFromRule": "Filled in by your rule for this payee.",
+  "categoryFromHistory": "Same category as last time."
 }

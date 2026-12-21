@@ -10,7 +10,7 @@
   "items": {
     "showShortcuts": "Show keyboard shortcuts",
     "commands": "Search and run commands",
-    "record": "Record activity",
+    "record": "Add transaction",
     "sidebar": "Collapse or expand the sidebar",
     "refreshStatus": "Refresh the connection status",
     "previousMonth": "Previous month",

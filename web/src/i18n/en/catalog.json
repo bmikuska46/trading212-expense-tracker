@@ -40,7 +40,10 @@
     "rule": "Rule",
     "none": "None",
     "rows": "Rows",
-    "transactions": "{count, plural, one {transaction} other {transactions}}"
+    "transactions": "{count, plural, one {transaction} other {transactions}}",
+    "limit": "Monthly limit",
+    "setLimit": "Set limit",
+    "limitFor": " for {name}"
   },
   "rules": {
     "categoryFor": "Category for {payee}",
@@ -79,5 +82,11 @@
     "range": "{first}-{last} of {total}",
     "rulesHint": "Rules are set on the <link>Categories</link> page.",
     "pages": "Pages"
+  },
+  "limit": {
+    "label": "Monthly limit in EUR",
+    "hint": "Overview shows how much of it you have used. Leave it empty for no limit.",
+    "invalid": "Enter an amount such as 400 or 49.90.",
+    "save": "Save limit"
   }
 }

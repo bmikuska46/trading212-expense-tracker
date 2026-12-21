@@ -222,7 +222,7 @@ func TestSchemaConstraintsAndIndexes(t *testing.T) {
 	for _, statement := range []string{
 		"INSERT INTO owner (id, email, password_hash) VALUES (2, 'second@example.test', 'hash')",
 		"INSERT INTO owner (id, email, password_hash) VALUES (1, 'second@example.test', 'hash')",
-		"INSERT INTO accounts (name, currency, opening_balance_minor) VALUES ('Nonzero', 'EUR', 1)",
+		"INSERT INTO categories (name, normalized_name, monthly_limit_cents) VALUES ('Zero limit', 'zero limit', 0)",
 		"INSERT INTO accounts (name, currency, integration_provider) VALUES ('Missing ID', 'EUR', 'typesafe')",
 		"INSERT INTO categorization_rules (category_id) VALUES (1)",
 		"INSERT INTO transaction_splits (transaction_id, position, category_id, amount_minor, eur_cents) VALUES (999, 0, 1, 1, 1)",

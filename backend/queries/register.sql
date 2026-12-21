@@ -44,7 +44,7 @@ UPDATE transactions SET review_status = 'source_conflict', revision = revision +
 WHERE id = ?;
 
 -- name: ListCategoryRows :many
-SELECT categories.id, categories.name, categories.normalized_name,
+SELECT categories.id, categories.name, categories.normalized_name, categories.monthly_limit_cents,
     CAST((SELECT count(*) FROM transactions WHERE transactions.category_id = categories.id AND transactions.deleted_at IS NULL) +
     (SELECT count(*) FROM transaction_splits JOIN transactions ON transactions.id = transaction_splits.transaction_id
         WHERE transaction_splits.category_id = categories.id AND transactions.deleted_at IS NULL) AS INTEGER) AS transaction_count
@@ -68,6 +68,9 @@ SELECT * FROM payees WHERE id = ?;
 
 -- name: GetCategory :one
 SELECT * FROM categories WHERE id = ?;
+
+-- name: SetCategoryLimit :exec
+UPDATE categories SET monthly_limit_cents = ? WHERE id = ?;
 
 -- name: ListRules :many
 SELECT categorization_rules.id, categorization_rules.payee_id, payees.name AS payee_name,

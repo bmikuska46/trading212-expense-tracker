@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"budget-tracking/backend/internal/ledger"
 )
 
 const (
@@ -211,15 +213,15 @@ func (a *api) trend(ctx context.Context, month time.Time, accountID int64) ([]tr
 // Transfers count here because they move money in and out of accounts.
 func (a *api) accountBalances(ctx context.Context, from, to string, accountID int64) ([]dashboardAccount, error) {
 	query := `SELECT a.id, a.name, a.currency, a.archived,
-        coalesce(sum(t.amount_minor), 0), coalesce(sum(t.eur_cents), 0),
-        coalesce(sum(CASE WHEN t.local_date >= ? THEN t.amount_minor END), 0),
-        coalesce(sum(CASE WHEN t.local_date >= ? THEN t.eur_cents END), 0),
-        count(CASE WHEN t.local_date >= ? THEN 1 END)
+        ` + ledger.BalanceSQL("amount_minor", "?1") + ", " + ledger.BalanceSQL("eur_cents", "?1") + `,
+        coalesce(sum(CASE WHEN t.local_date BETWEEN ?2 AND ?1 THEN t.amount_minor END), 0),
+        coalesce(sum(CASE WHEN t.local_date BETWEEN ?2 AND ?1 THEN t.eur_cents END), 0),
+        count(CASE WHEN t.local_date BETWEEN ?2 AND ?1 THEN 1 END)
     FROM accounts a
-    LEFT JOIN transactions t ON t.account_id = a.id AND t.deleted_at IS NULL AND t.local_date <= ?`
-	args := []any{from, from, from, to}
+    LEFT JOIN transactions t ON t.account_id = a.id AND t.deleted_at IS NULL`
+	args := []any{to, from}
 	if accountID != 0 {
-		query, args = query+" WHERE a.id = ?", append(args, accountID)
+		query, args = query+" WHERE a.id = ?3", append(args, accountID)
 	}
 	rows, err := a.store.DB.QueryContext(ctx, query+" GROUP BY a.id ORDER BY a.archived, a.name COLLATE NOCASE, a.id", args...)
 	if err != nil {

@@ -1,7 +1,7 @@
 {
   "descriptions": {
     "transactions": "Search, filter and correct your ledger. Transfers between your accounts stay out of the totals.",
-    "accounts": "Every account starts at zero. Balances add up the activity recorded here, so they show tracked activity rather than what your bank reports.",
+    "accounts": "Enter what each account holds today. New transactions then keep the balance up to date.",
     "categories": "Organize spending and decide how new transactions are filed.",
     "payees": "Keep merchant names tidy so history and rules stay together.",
     "subscriptions": "Payments that repeat every month with the same amount.",

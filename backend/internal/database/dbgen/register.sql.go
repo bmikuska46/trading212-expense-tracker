@@ -117,13 +117,18 @@ func (q *Queries) FlagSourceConflict(ctx context.Context, id int64) error {
 }
 
 const getCategory = `-- name: GetCategory :one
-SELECT id, name, normalized_name FROM categories WHERE id = ?
+SELECT id, name, normalized_name, monthly_limit_cents FROM categories WHERE id = ?
 `
 
 func (q *Queries) GetCategory(ctx context.Context, id int64) (Category, error) {
 	row := q.db.QueryRowContext(ctx, getCategory, id)
 	var i Category
-	err := row.Scan(&i.ID, &i.Name, &i.NormalizedName)
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.NormalizedName,
+		&i.MonthlyLimitCents,
+	)
 	return i, err
 }
 
@@ -176,7 +181,7 @@ func (q *Queries) GetTransferCounterpart(ctx context.Context, transactionID int6
 }
 
 const listCategoryRows = `-- name: ListCategoryRows :many
-SELECT categories.id, categories.name, categories.normalized_name,
+SELECT categories.id, categories.name, categories.normalized_name, categories.monthly_limit_cents,
     CAST((SELECT count(*) FROM transactions WHERE transactions.category_id = categories.id AND transactions.deleted_at IS NULL) +
     (SELECT count(*) FROM transaction_splits JOIN transactions ON transactions.id = transaction_splits.transaction_id
         WHERE transaction_splits.category_id = categories.id AND transactions.deleted_at IS NULL) AS INTEGER) AS transaction_count
@@ -184,10 +189,11 @@ FROM categories ORDER BY categories.normalized_name = 'uncategorized' DESC, cate
 `
 
 type ListCategoryRowsRow struct {
-	ID               int64
-	Name             string
-	NormalizedName   string
-	TransactionCount int64
+	ID                int64
+	Name              string
+	NormalizedName    string
+	MonthlyLimitCents sql.NullInt64
+	TransactionCount  int64
 }
 
 func (q *Queries) ListCategoryRows(ctx context.Context) ([]ListCategoryRowsRow, error) {
@@ -203,6 +209,7 @@ func (q *Queries) ListCategoryRows(ctx context.Context) ([]ListCategoryRowsRow, 
 			&i.ID,
 			&i.Name,
 			&i.NormalizedName,
+			&i.MonthlyLimitCents,
 			&i.TransactionCount,
 		); err != nil {
 			return nil, err
@@ -426,6 +433,20 @@ func (q *Queries) ListSplits(ctx context.Context, transactionID int64) ([]ListSp
 		return nil, err
 	}
 	return items, nil
+}
+
+const setCategoryLimit = `-- name: SetCategoryLimit :exec
+UPDATE categories SET monthly_limit_cents = ? WHERE id = ?
+`
+
+type SetCategoryLimitParams struct {
+	MonthlyLimitCents sql.NullInt64
+	ID                int64
+}
+
+func (q *Queries) SetCategoryLimit(ctx context.Context, arg SetCategoryLimitParams) error {
+	_, err := q.db.ExecContext(ctx, setCategoryLimit, arg.MonthlyLimitCents, arg.ID)
+	return err
 }
 
 const setTransactionCategory = `-- name: SetTransactionCategory :exec

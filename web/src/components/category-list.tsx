@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 
 export type CategorySlice = {
   key: string; name: string; cents: number; color: string; categoryId: number | null; other: boolean;
+  limitCents: number | null;
 };
 
 // Categories are named by their owner and carry no icon, so the icon comes
@@ -54,9 +55,23 @@ export function CategoryTile({ icon: Icon, color, className }: { icon: LucideIco
 
 const percent = numberFormat({ style: "percent", maximumFractionDigits: 1 });
 
+// Spending counts as near its limit from this share of it.
+const nearLimit = 0.8;
+
+// limitState turns the bar into progress towards the monthly limit, and
+// changes its colour before and after the limit is reached.
+function limitState(cents: number, limitCents: number, color: string) {
+  const used = cents / limitCents;
+  if (used > 1) return { used, over: true, color: "var(--destructive)", text: "text-destructive" };
+  return used >= nearLimit
+    ? { used, over: false, color: "var(--spending)", text: "text-spending" }
+    : { used, over: false, color, text: "text-faint" };
+}
+
 // CategoryList ranks the period's spending by category. Each bar is the
 // category's share of everything spent, so the longest bar is the largest
-// share. With onPick, a category toggles a filter instead of opening the
+// share. A category with a monthly limit shows how much of it is used
+// instead. With onPick, a category toggles a filter instead of opening the
 // register. Other still opens the register, since no single category filter
 // covers it, and uncategorized spending has no filter to open.
 export function CategoryList({ slices, label, href, selected = null, onPick }: {
@@ -70,6 +85,7 @@ export function CategoryList({ slices, label, href, selected = null, onPick }: {
   return <ul className="flex flex-col px-2 pb-2" aria-label={t("byCategoryIn", { period: label })}>
     {slices.map((slice) => {
       const share = total > 0 ? slice.cents / total : 0;
+      const limit = slice.limitCents === null ? null : limitState(slice.cents, slice.limitCents, slice.color);
       const isSelected = slice.key === selected;
       const action = pickable(slice) ? "pick" : slice.other || slice.categoryId !== null ? "link" : "none";
       const content = <>
@@ -78,11 +94,19 @@ export function CategoryList({ slices, label, href, selected = null, onPick }: {
           <span className="truncate font-medium">{slice.name}</span>
           <span aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-muted">
             <span className="block h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none"
-              style={{ width: `${Math.max(share * 100, 1.5)}%`, background: slice.color }} />
+              style={{ width: `${Math.min(Math.max((limit?.used ?? share) * 100, 1.5), 100)}%`, background: limit?.color ?? slice.color }} />
           </span>
         </span>
         <span className="text-right font-medium tabular-nums">
-          {formatEURCents(slice.cents)}<span className="sr-only">, {percent.format(share)}</span>
+          {slice.limitCents === null || limit === null
+            ? <>{formatEURCents(slice.cents)}<span className="sr-only">, {percent.format(share)}</span></>
+            : <>
+              {t.rich("ofLimit", { spent: formatEURCents(slice.cents), limit: formatEURCents(slice.limitCents),
+                muted: (chunks) => <span className="font-normal text-muted-foreground">{chunks}</span> })}
+              <span className={cn("block text-xs font-normal", limit.text)}>
+                {t(limit.over ? "overLimit" : "leftOfLimit", { amount: formatEURCents(Math.abs(slice.limitCents - slice.cents)) })}
+              </span>
+            </>}
         </span>
         {action === "none" ? <span /> : <ChevronRight aria-hidden="true"
           className={cn("size-4 text-faint transition-transform", isSelected && "rotate-90 text-foreground")} />}

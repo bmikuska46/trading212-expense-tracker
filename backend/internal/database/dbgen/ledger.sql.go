@@ -12,7 +12,7 @@ import (
 
 const createAccount = `-- name: CreateAccount :one
 INSERT INTO accounts (name, currency, integration_provider, external_account_id)
-VALUES (?, ?, ?, ?) RETURNING id, name, currency, integration_provider, external_account_id, opening_balance_minor, archived, created_at
+VALUES (?, ?, ?, ?) RETURNING id, name, currency, integration_provider, external_account_id, archived, created_at, opening_balance_minor, opening_balance_eur_cents, opening_balance_date
 `
 
 type CreateAccountParams struct {
@@ -36,9 +36,11 @@ func (q *Queries) CreateAccount(ctx context.Context, arg CreateAccountParams) (A
 		&i.Currency,
 		&i.IntegrationProvider,
 		&i.ExternalAccountID,
-		&i.OpeningBalanceMinor,
 		&i.Archived,
 		&i.CreatedAt,
+		&i.OpeningBalanceMinor,
+		&i.OpeningBalanceEurCents,
+		&i.OpeningBalanceDate,
 	)
 	return i, err
 }
@@ -267,7 +269,7 @@ func (q *Queries) FindTransactionBySourceID(ctx context.Context, arg FindTransac
 }
 
 const getAccount = `-- name: GetAccount :one
-SELECT id, name, currency, integration_provider, external_account_id, opening_balance_minor, archived, created_at FROM accounts WHERE id = ?
+SELECT id, name, currency, integration_provider, external_account_id, archived, created_at, opening_balance_minor, opening_balance_eur_cents, opening_balance_date FROM accounts WHERE id = ?
 `
 
 func (q *Queries) GetAccount(ctx context.Context, id int64) (Account, error) {
@@ -279,9 +281,11 @@ func (q *Queries) GetAccount(ctx context.Context, id int64) (Account, error) {
 		&i.Currency,
 		&i.IntegrationProvider,
 		&i.ExternalAccountID,
-		&i.OpeningBalanceMinor,
 		&i.Archived,
 		&i.CreatedAt,
+		&i.OpeningBalanceMinor,
+		&i.OpeningBalanceEurCents,
+		&i.OpeningBalanceDate,
 	)
 	return i, err
 }

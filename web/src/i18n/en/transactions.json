@@ -32,12 +32,12 @@
     "noCategory": "No matching category"
   },
   "summary": {
-    "heading": "Totals for these filters",
     "income": "Income",
     "spending": "Spending",
     "net": "Net",
     "afterRefunds": "after {amount} refunds",
-    "topSpending": "Top spending"
+    "topSpending": "Top spending",
+    "filtered": "matching your filters"
   },
   "filters": {
     "label": "Filter transactions",
@@ -66,7 +66,8 @@
     "month": "Month",
     "previousMonth": "Previous month",
     "thisMonth": "This month",
-    "nextMonth": "Next month"
+    "nextMonth": "Next month",
+    "allTime": "All time"
   },
   "bulk": {
     "label": "Change selected transactions",
@@ -94,14 +95,16 @@
     "fixFilters": "Change the highlighted filters.",
     "clearAll": "Clear all",
     "emptyTitle": "No transactions yet",
-    "emptyBody": "Record an entry by hand or <link>import a CSV file</link>.",
+    "emptyBody": "Add a transaction by hand or <link>import a CSV file</link>.",
     "caption": "{total, plural, one {Showing {first}-{last} of # transaction.} other {Showing {first}-{last} of # transactions.}} Select rows to change several at once.",
     "range": "<b>{first}-{last}</b> of {total}",
     "pages": "Pages",
     "rows": "Rows",
     "noMatchesTitle": "No matching transactions",
-    "noMatchesBody": "Nothing matches these filters. Change them or clear them to see every transaction.",
-    "clearFilters": "Clear filters"
+    "noMatchesBody": "Nothing matches these filters in this period. Change them or clear them.",
+    "clearFilters": "Clear filters",
+    "emptyPeriodTitle": "Nothing in {period}",
+    "emptyPeriodBody": "Add a transaction, <link>import a CSV file</link> or look at all time."
   },
   "categorize": {
     "allDone": "Every transaction already has a category.",
@@ -109,5 +112,11 @@
     "remaining": "{count, plural, one {# transaction stayed Uncategorized.} other {# transactions stayed Uncategorized.}}",
     "asking": "Asking Jev",
     "button": "Categorize with Jev"
+  },
+  "period": {
+    "all": "All time",
+    "range": "{from} to {to}",
+    "since": "Since {from}",
+    "until": "Until {to}"
   }
 }

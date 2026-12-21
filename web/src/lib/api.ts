@@ -83,6 +83,7 @@ const accountSchema = z.object({
   archived: z.boolean(),
   balance: z.string(),
   balanceEurCents: z.number(),
+  balanceSetOn: z.string().nullable(),
   transactionCount: z.number(),
   createdAt: z.string(),
 });
@@ -253,6 +254,7 @@ const entitySchema = z.object({
   transactionCount: z.number(),
   aliases: z.array(z.string()),
   system: z.boolean().default(false),
+  monthlyLimitCents: z.number().optional(),
   ruleId: z.number().optional(),
   ruleCategoryId: z.number().optional(),
   ruleCategoryName: z.string().optional(),
@@ -692,7 +694,9 @@ export const listCurrencies = ({ signal }: Options) =>
 export const getRates = ({ signal }: Options) => request(ratesStatusSchema, "GET", "/api/rates", undefined, signal);
 export const listAccounts = ({ signal }: Options) =>
   request(z.object({ accounts: z.array(accountSchema) }), "GET", "/api/accounts", undefined, signal).then((body) => body.accounts);
-export const createAccount = (input: { name: string; currency: string }) => request(accountSchema, "POST", "/api/accounts", input);
+export const createAccount = (input: { name: string; currency: string; balance?: string }) => request(accountSchema, "POST", "/api/accounts", input);
+
+export const setAccountBalance = (id: number, balance: string) => request(accountSchema, "PUT", `/api/accounts/${id}/balance`, { balance });
 
 // RegisterQuery mirrors the server's register filters. Empty values are
 // omitted so the address and the query key stay short.
@@ -753,6 +757,7 @@ export const listPayees = (query: { q?: string; page?: number; pageSize?: number
     undefined, signal);
 export const createEntity = (kind: EntityKind, name: string) => request(entitySchema, "POST", `/api/${kind}`, { name });
 export const renameEntity = (kind: EntityKind, id: number, name: string) => request(entitySchema, "PATCH", `/api/${kind}/${id}`, { name });
+export const setCategoryLimit = (id: number, limit: string) => request(z.undefined(), "PUT", `/api/categories/${id}/limit`, { limit });
 export const mergeEntity = (kind: EntityKind, id: number, targetId: number) =>
   request(z.undefined(), "POST", `/api/${kind}/${id}/merge`, { targetId });
 

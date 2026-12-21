@@ -1,7 +1,7 @@
 {
   "descriptions": {
     "transactions": "Vyhľadávajte, filtrujte a opravujte svoje záznamy. Prevody medzi vlastnými účtmi sa do súčtov nezapočítavajú.",
-    "accounts": "Každý účet začína na nule. Zostatky sčítavajú pohyby zaznamenané tu, takže ukazujú evidované pohyby, nie zostatok, ktorý hlási banka.",
+    "accounts": "Zadajte, koľko je dnes na každom účte. Nové transakcie potom zostatok priebežne upravujú.",
     "categories": "Triedte výdavky a určte, kam sa zaradia nové transakcie.",
     "payees": "Udržiavajte názvy obchodníkov v poriadku, aby história aj pravidlá zostali pokope.",
     "subscriptions": "Platby, ktoré sa opakujú každý mesiac v rovnakej výške.",

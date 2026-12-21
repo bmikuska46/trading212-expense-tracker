@@ -260,6 +260,16 @@ function SharedCard({ integration, title, description, email }: { integration: I
   </Card>;
 }
 
+// Trading212Settings is the one service that setup offers.
+export function Trading212Settings() {
+  const t = useTranslations("integrations");
+  const query = useQuery({ queryKey: ["integrations"], queryFn: listIntegrations });
+  if (query.isPending) return <Skeleton role="status" aria-label={t("loading")} className="h-48 rounded-xl" />;
+  if (query.isError) return <p role="alert" className="text-sm text-destructive">{query.error.message}</p>;
+  const integration = query.data.find((item) => item.provider === "trading212");
+  return integration && <Trading212Card integration={integration} />;
+}
+
 // IntegrationSettings lists the services. Trading 212 belongs to each user;
 // TypeSafe and Resend are shared and only the owner changes them.
 export function IntegrationSettings({ email, owner }: { email: string; owner: boolean }) {

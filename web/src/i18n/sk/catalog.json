@@ -40,7 +40,10 @@
     "rule": "Pravidlo",
     "none": "Žiadne",
     "rows": "Transakcie",
-    "transactions": "{count, plural, one {transakcia} few {transakcie} many {transakcie} other {transakcií}}"
+    "transactions": "{count, plural, one {transakcia} few {transakcie} many {transakcie} other {transakcií}}",
+    "limit": "Mesačný limit",
+    "setLimit": "Nastaviť limit",
+    "limitFor": " pre {name}"
   },
   "rules": {
     "categoryFor": "Kategória pre {payee}",
@@ -79,5 +82,11 @@
     "range": "{first}-{last} z {total}",
     "rulesHint": "Pravidlá sa nastavujú na stránke <link>Kategórie</link>.",
     "pages": "Strany"
+  },
+  "limit": {
+    "label": "Mesačný limit v EUR",
+    "hint": "Prehľad ukáže, koľko z neho ste minuli. Ak limit nechcete, nechajte pole prázdne.",
+    "invalid": "Zadajte sumu, napríklad 400 alebo 49,90.",
+    "save": "Uložiť limit"
   }
 }

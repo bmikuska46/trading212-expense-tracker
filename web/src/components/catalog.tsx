@@ -8,10 +8,10 @@ import { useForm } from "react-hook-form";
 import { useTranslations } from "next-intl";
 import { ChevronLeft, ChevronRight, Plus, Search } from "lucide-react";
 import {
-  createEntity, deleteRule, listCategories, listPayees, listRules, mergeEntity, renameEntity, saveRule, updateRule,
+  createEntity, deleteRule, listCategories, listPayees, listRules, mergeEntity, renameEntity, saveRule, setCategoryLimit, updateRule,
   ledgerQueries, type Entity, type EntityKind, type PayeeSort, type Rule,
 } from "@/lib/api";
-import { formatNumber } from "@/lib/format";
+import { formatEURCents, formatNumber } from "@/lib/format";
 import { showServerErrors } from "@/lib/forms";
 import { cn } from "@/lib/utils";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
@@ -116,6 +116,36 @@ function EntityDialog({ kind, entity, onClose }: { kind: EntityKind; entity: Ent
   </Dialog>;
 }
 
+// LimitForm sets how much a category may take each month. An empty field
+// removes the limit.
+function LimitForm({ category, onClose }: { category: Entity; onClose: () => void }) {
+  const t = useTranslations("catalog.limit");
+  const common = useTranslations("common");
+  const refresh = useRefresh();
+  const [status, setStatus] = useState("");
+  const form = useForm<{ limit: string }>({
+    defaultValues: { limit: category.monthlyLimitCents ? (category.monthlyLimitCents / 100).toFixed(2).replace(/\.00$/, "") : "" },
+  });
+  const save = useMutation({
+    mutationFn: ({ limit }: { limit: string }) => setCategoryLimit(category.id, limit.trim().replace(",", ".")),
+    onSuccess: () => { refresh(); onClose(); },
+    onError: (error) => setStatus(showServerErrors(error, form.setError, ["limit"])),
+  });
+  const error = form.formState.errors.limit;
+  return <form noValidate className="flex flex-col gap-3" onSubmit={form.handleSubmit((values) => { setStatus(""); save.mutate(values); })}>
+    <Field data-invalid={Boolean(error)}>
+      <FieldLabel htmlFor="category-limit">{t("label")}</FieldLabel>
+      <Input id="category-limit" inputMode="decimal" autoComplete="off" className="tabular-nums" aria-invalid={Boolean(error)}
+        aria-describedby={error ? "category-limit-description category-limit-error" : "category-limit-description"}
+        {...form.register("limit", { validate: (value) => /^\s*(\d+([.,]\d{1,2})?)?\s*$/.test(value) || t("invalid") })} />
+      <FieldDescription id="category-limit-description">{t("hint")}</FieldDescription>
+      {error && <FieldError id="category-limit-error">{error.message}</FieldError>}
+    </Field>
+    <Button type="submit" className="w-fit" disabled={save.isPending}>{save.isPending ? common("saving") : t("save")}</Button>
+    <p role={status ? "alert" : undefined} className="text-destructive empty:hidden">{status}</p>
+  </form>;
+}
+
 function EntityForms({ kind, entity, onClose }: { kind: EntityKind; entity: Entity; onClose: () => void }) {
   const t = useTranslations("catalog");
   const refresh = useRefresh();
@@ -135,6 +165,7 @@ function EntityForms({ kind, entity, onClose }: { kind: EntityKind; entity: Enti
   const error = form.formState.errors.name;
   return <div className="flex flex-col gap-5">
     {entity.aliases.length > 0 && <p className="text-muted-foreground">{t("alsoMatches", { aliases: entity.aliases.join(", ") })}</p>}
+    {kind === "categories" && !entity.system && <><LimitForm category={entity} onClose={onClose} /><Separator /></>}
     <form noValidate className="flex flex-col gap-3" onSubmit={form.handleSubmit(({ name }) => { setStatus(""); rename.mutate(name); })}>
       <Field data-invalid={Boolean(error)}>
         <FieldLabel htmlFor="rename-name">{t("name")}</FieldLabel>
@@ -184,7 +215,16 @@ function entityColumns(t: T, kind: EntityKind, change: (entity: Entity) => void)
       id: "rule", header: t("columns.rule"),
       cell: ({ row }: { row: { original: Entity } }) => row.original.ruleCategoryName
         ? <span className={chip}>{row.original.ruleCategoryName}</span> : <span className="text-xs text-faint">{t("columns.none")}</span>,
-    }] : []),
+    }] : [{
+      id: "limit", header: t("columns.limit"),
+      cell: ({ row }: { row: { original: Entity } }) => row.original.system ? null
+        : <button type="button" onClick={() => change(row.original)}
+          className={cn("whitespace-nowrap tabular-nums underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring",
+            row.original.monthlyLimitCents ? "text-foreground" : "text-xs text-muted-foreground")}>
+          {row.original.monthlyLimitCents ? formatEURCents(row.original.monthlyLimitCents) : t("columns.setLimit")}
+          <span className="sr-only">{t("columns.limitFor", { name: row.original.name })}</span>
+        </button>,
+    }]),
     {
       accessorKey: "transactionCount", header: t("columns.rows"),
       cell: ({ row }) => <Link className="tabular-nums text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
@@ -195,7 +235,9 @@ function entityColumns(t: T, kind: EntityKind, change: (entity: Entity) => void)
   ];
 }
 
-const columnClass: Record<string, string> = { rule: "w-px max-sm:hidden", transactionCount: "w-px text-right" };
+const columnClass: Record<string, string> = { rule: "w-px max-sm:hidden", limit: "w-px text-right whitespace-nowrap", transactionCount: "w-px text-right" };
+// Categories also show a limit, which leaves no room for the count on a phone.
+const limitedCount = (kind: EntityKind, column: string) => kind === "categories" && column === "transactionCount" && "max-sm:hidden";
 
 // The rows arrive sorted; Categories sorts in the browser and Payees on the
 // server, since payees are paged.
@@ -207,13 +249,14 @@ function EntityTable({ kind, rows, caption, change, sort, onSort }: {
   return <Table>
     <TableCaption className="sr-only">{caption}</TableCaption>
     <TableHeader>{table.getHeaderGroups().map((group) => <TableRow key={group.id} className="hover:bg-transparent">
-      {group.headers.map((header) => <SortHead key={header.id} sort={sort} sortKey={header.column.id as PayeeSort} onSort={onSort}
-        className={columnClass[header.column.id]}>
-        <table.FlexRender header={header} />
-      </SortHead>)}
+      {group.headers.map((header) => header.column.id === "limit"
+        ? <TableHead key={header.id} scope="col" className={cn(headClass, columnClass.limit)}><table.FlexRender header={header} /></TableHead>
+        : <SortHead key={header.id} sort={sort} sortKey={header.column.id as PayeeSort} onSort={onSort} className={cn(columnClass[header.column.id], limitedCount(kind, header.column.id))}>
+          <table.FlexRender header={header} />
+        </SortHead>)}
     </TableRow>)}</TableHeader>
     <TableBody>{table.getRowModel().rows.map((row) => <TableRow key={row.id} className="hover:bg-muted/40">
-      {row.getAllCells().map((cell) => <TableCell key={cell.id} className={cn(cellClass, "whitespace-normal", columnClass[cell.column.id])}>
+      {row.getAllCells().map((cell) => <TableCell key={cell.id} className={cn(cellClass, "whitespace-normal", columnClass[cell.column.id], limitedCount(kind, cell.column.id))}>
         <table.FlexRender cell={cell} />
       </TableCell>)}
     </TableRow>)}</TableBody>

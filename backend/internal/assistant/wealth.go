@@ -7,6 +7,8 @@ import (
 	"math/big"
 	"slices"
 	"strings"
+
+	"budget-tracking/backend/internal/ledger"
 )
 
 type balance struct {
@@ -17,13 +19,17 @@ type balance struct {
 	minor, eurCents, rows int64
 }
 
-// balances adds up each account's transactions, as the Accounts page does,
-// up to a date when one is given.
+// balances returns each account's balance, as the Accounts page does, on a
+// date when one is given.
 func (r *run) balances(in Interpretation, until string) ([]balance, error) {
 	query := `SELECT a.id, a.name, a.currency, coalesce(a.integration_provider, ''), a.archived,
-        coalesce(sum(t.amount_minor), 0), coalesce(sum(t.eur_cents), 0), count(t.id)
-    FROM accounts a LEFT JOIN transactions t ON t.account_id = a.id AND t.deleted_at IS NULL AND (? = '' OR t.local_date <= ?)`
-	args := []any{until, until}
+        ` + ledger.BalanceSQL("amount_minor", "?1") + ", " + ledger.BalanceSQL("eur_cents", "?1") + `,
+        count(CASE WHEN t.local_date <= ?1 THEN 1 END)
+    FROM accounts a LEFT JOIN transactions t ON t.account_id = a.id AND t.deleted_at IS NULL`
+	if until == "" {
+		until = "9999-12-31"
+	}
+	args := []any{until}
 	if accounts := ids(in.Accounts); len(accounts) > 0 {
 		query += ` WHERE a.id IN (` + placeholders(len(accounts)) + `)`
 		for _, id := range accounts {
