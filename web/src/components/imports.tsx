@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { tableFeatures, useTable, type ColumnDef } from "@tanstack/react-table";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Controller, useFieldArray, useForm, useWatch, type Control, type FieldErrors, type UseFormRegister } from "react-hook-form";
 import { ArrowLeft, ChevronLeft, ChevronRight, Plus, Sparkles, Trash2 } from "lucide-react";
@@ -83,13 +83,6 @@ function Upload() {
     onError: (error) => setStatus(showServerErrors(error, form.setError, ["accountId"])),
   });
   const usable = (accounts.data ?? []).filter((account) => !account.archived);
-  const firstAccountId = usable[0]?.id;
-  const { getValues, setValue } = form;
-  useEffect(() => {
-    if (firstAccountId !== undefined && !getValues("accountId")) {
-      setValue("accountId", String(firstAccountId));
-    }
-  }, [firstAccountId, getValues, setValue]);
   return <Card size="sm" className="gap-0 py-0">
     <PanelHeader id="upload-heading" title={t("title")} />
     <CardContent className="px-4 py-3">
