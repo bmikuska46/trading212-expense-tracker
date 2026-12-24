@@ -647,6 +647,39 @@ func TestLargeImportStreamsInChunks(t *testing.T) {
 	}
 }
 
+func TestImportNeedsAValidAccount(t *testing.T) {
+	app := newTestApp(t, Options{})
+	cookie := app.setup()
+	archived := app.account(cookie, "Closed")
+	if _, err := app.store.DB.Exec("UPDATE accounts SET archived = 1 WHERE id = ?", archived); err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range []struct{ name, query, problem string }{
+		{"no account", "", "Choose an account"},
+		{"empty account", "accountId=&", "Choose an account"},
+		{"not a number", "accountId=Cash&", "Choose an account"},
+		{"unknown account", "accountId=999&", "Choose an account"},
+		{"archived account", fmt.Sprintf("accountId=%d&", archived), "This account is archived"},
+	} {
+		t.Run(input.name, func(t *testing.T) {
+			request := httptest.NewRequest("POST", "/api/imports?"+input.query+"filename=a.csv", strings.NewReader(unknownActionFile))
+			request.Header.Set("Content-Type", "text/csv")
+			request.AddCookie(cookie)
+			response := httptest.NewRecorder()
+			app.handler.ServeHTTP(response, request)
+			if response.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("status %d: %s", response.Code, response.Body)
+			}
+			if problem := decode[errorBody](t, response).Fields["accountId"]; problem != input.problem {
+				t.Fatalf("account problem %q", problem)
+			}
+			if count := app.count("SELECT count(*) FROM import_batches"); count != 0 {
+				t.Fatalf("a refused upload created %d batches", count)
+			}
+		})
+	}
+}
+
 func TestImportUploadValidation(t *testing.T) {
 	app := newTestApp(t, Options{})
 	cookie := app.setup()
