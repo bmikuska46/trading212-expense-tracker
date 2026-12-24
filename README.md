@@ -31,7 +31,7 @@ For other banks, open **Imports** and upload a CSV. Spend212 remembers your colu
 
 The demo uses a separate database in `.local/demo` with a year of fictional transactions. Sign-in requires internet access for Cloudflare verification.
 
-Install Node.js 24, pnpm 11.20.0, Go 1.26, sqlc 1.31.1, SQLCipher 4.19, a C compiler, Make, OpenSSL, and Python 3.9+. On macOS, Homebrew provides `go`, `sqlc`, and `sqlcipher`. For Linux or WSL 2, see the [SQLCipher build steps](Dockerfile).
+Install Node.js 24, pnpm 11.20.0, Go 1.26.12 or newer, sqlc 1.31.1, SQLCipher 4.19, a C compiler, Make, OpenSSL, and Python 3.9+. On macOS, Homebrew provides `go`, `sqlc`, and `sqlcipher`. For Linux or WSL 2, see the [SQLCipher build steps](Dockerfile).
 
 ```sh
 make install
