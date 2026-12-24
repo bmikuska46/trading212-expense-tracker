@@ -3,9 +3,11 @@ package httpserver
 import (
 	"context"
 	"database/sql"
+	"encoding/csv"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -539,6 +541,96 @@ func TestCategoryFilterCountsOnlyMatchingSplitLines(t *testing.T) {
 	if all := app.stats(cookie, ""); all.ExpenseEURCents != 10000 || all.IncomeEURCents != 50000 ||
 		categorySpending(all, groceries) != 3000 || categorySpending(all, household) != 7000 {
 		t.Fatalf("unfiltered totals: %+v", all)
+	}
+}
+
+func TestExportTransactions(t *testing.T) {
+	app := newTestApp(t, Options{})
+	cookie := app.setup()
+	export := func(query string, columns ...int) []string {
+		t.Helper()
+		response := app.expect(http.StatusOK, "GET", "/api/transactions.csv"+query, nil, cookie)
+		if response.Header().Get("Content-Type") != "text/csv; charset=utf-8" ||
+			response.Header().Get("Content-Disposition") != `attachment; filename="transactions.csv"` {
+			t.Fatalf("headers %v", response.Header())
+		}
+		body, marked := strings.CutPrefix(response.Body.String(), "\ufeff")
+		if !marked {
+			t.Fatal("Excel needs the byte order mark to read UTF-8")
+		}
+		records, err := csv.NewReader(strings.NewReader(body)).ReadAll()
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := []string{}
+		for _, record := range records[1:] {
+			line := record[1:]
+			if len(columns) > 0 {
+				line = nil
+				for _, column := range columns {
+					line = append(line, record[column])
+				}
+			}
+			lines = append(lines, strings.Join(line, "|"))
+		}
+		return lines
+	}
+	if got := export(""); len(got) != 0 {
+		t.Fatalf("an empty ledger exports %q", got)
+	}
+
+	checking, savings := app.account(cookie, "Bežný účet"), app.account(cookie, "Savings")
+	yen := app.foreignAccount(cookie, "Tokyo", "JPY")
+	groceries, household := app.category(cookie, "Potraviny"), app.category(cookie, "Household")
+	app.transaction(cookie, map[string]any{"accountId": checking, "date": "2026-09-01", "kind": "income", "amount": "1234567.89", "payee": "=cmd()", "notes": "Žltý \"kôň\", 1\n+2"})
+	app.transaction(cookie, map[string]any{"accountId": checking, "toAccountId": savings, "date": "2026-09-02", "kind": "transfer", "amount": "0.10"})
+	app.transaction(cookie, map[string]any{"accountId": checking, "date": "2026-09-03", "kind": "expense", "amount": "100", "payee": "Market", "notes": "Weekly",
+		"splits": []map[string]any{{"categoryId": groceries, "amount": "30.01", "notes": "Food"}, {"categoryId": household, "amount": "69.99"}}})
+	if _, err := app.store.DB.Exec(`INSERT INTO transactions (account_id, occurred_at, local_date, kind, amount_minor, currency,
+        minor_unit, eur_cents, category_id, notes) VALUES (?, '2026-09-04T10:00:00Z', '2026-09-04', 'expense', -1600, 'JPY', 0, -1000, ?, '寿司')`,
+		yen, groceries); err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{
+		"2026-09-01|income|Bežný účet||'=cmd()|Uncategorized|1234567.89|EUR|1234567.89|Žltý \"kôň\", 1\n'+2||confirmed",
+		"2026-09-02|transfer|Bežný účet|Savings|||-0.10|EUR|-0.10|||confirmed",
+		"2026-09-02|transfer|Savings|Bežný účet|||0.10|EUR|0.10|||confirmed",
+		"2026-09-03|expense|Bežný účet||Market|Potraviny|-30.01|EUR|-30.01|Weekly|Food|confirmed",
+		"2026-09-03|expense|Bežný účet||Market|Household|-69.99|EUR|-69.99|Weekly||confirmed",
+		"2026-09-04|expense|Tokyo|||Potraviny|-1600|JPY|-10.00|寿司||confirmed",
+	}
+	if got := export("?dir=asc"); !slices.Equal(got, want) {
+		t.Fatalf("export\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	// The file holds every match, whatever page is on the screen.
+	if got := export("?dir=asc&page=2&pageSize=1"); !slices.Equal(got, want) {
+		t.Fatalf("a page must not cut the export: %q", got)
+	}
+	for query, amounts := range map[string][]string{
+		"?from=2026-09-02&to=2026-09-03&kind=expense":        {"-30.01", "-69.99"},
+		fmt.Sprintf("?category=%d", groceries):               {"-1600", "-30.01"},
+		fmt.Sprintf("?account=%d", savings):                  {"0.10"},
+		"?q=%C5%BDLT%C3%9D":                                  {"1234567.89"},
+		"?q=nothing-matches":                                 {},
+		"?kind=expense&sort=amount&dir=asc&review=confirmed": {"-30.01", "-69.99", "-1600"},
+	} {
+		if got := export(query, 7); !slices.Equal(got, amounts) {
+			t.Errorf("export %s: got amounts %q, want %q", query, got, amounts)
+		}
+	}
+
+	app.expect(http.StatusUnprocessableEntity, "GET", "/api/transactions.csv?from=yesterday", nil, cookie)
+	app.expect(http.StatusUnauthorized, "GET", "/api/transactions.csv", nil, nil)
+	app.expect(http.StatusCreated, "POST", "/api/users", map[string]string{"email": memberEmail, "password": memberTemporary}, cookie)
+	temporary := app.signIn(memberEmail, memberTemporary)
+	changed := app.request("POST", "/api/password", map[string]string{"currentPassword": memberTemporary, "newPassword": memberPassword}, temporary)
+	if changed.Code >= 300 {
+		t.Fatalf("change password: %d %s", changed.Code, changed.Body)
+	}
+	cookie = app.signIn(memberEmail, memberPassword)
+	if got := export(""); len(got) != 0 {
+		t.Fatalf("another user's export holds %q", got)
 	}
 }
 

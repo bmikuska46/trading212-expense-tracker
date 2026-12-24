@@ -93,13 +93,31 @@ func TestIncome(t *testing.T) {
 		t.Fatalf("export %v\n%s", export.Header(), got)
 	}
 	app.expect(http.StatusUnprocessableEntity, "GET", "/api/investing/income.csv?year=2027", nil, cookie)
-	if csvText("=HYPERLINK()") != "'=HYPERLINK()" || csvText("Spending cashback") != "Spending cashback" {
-		t.Fatal("formula guard")
-	}
-
 	view = decode[incomeView](t, app.expect(http.StatusOK, "GET", "/api/investing/income?year=2025", nil, cookie))
 	if view.Year != 2025 || len(view.Items) != 1 || view.Items[0].Kind != "interest" || *view.Recommended != "monthly" || !view.Equal {
 		t.Fatalf("2025 %+v", view)
+	}
+}
+
+func TestCSVTextIsNeverAFormula(t *testing.T) {
+	for value, want := range map[string]string{
+		"Spending cashback":    "Spending cashback",
+		"Čaj; káva - 2 + 1":    "Čaj; káva - 2 + 1",
+		"=HYPERLINK()":         "'=HYPERLINK()",
+		"+1":                   "'+1",
+		"-1":                   "'-1",
+		"@SUM(1)":              "'@SUM(1)",
+		"\t=1":                 "\t'=1",
+		"\n\n=1":               "\n\n'=1",
+		" =1":                  "' =1",
+		"＝1":                   "'＝1",
+		"Lunch;=1+1":           "Lunch;'=1+1",
+		"Lunch;\"=1+1":         "Lunch;'\"=1+1",
+		"Lunch;;\u00a0@SUM(1)": "Lunch;;'\u00a0@SUM(1)",
+	} {
+		if got := csvText(value); got != want {
+			t.Errorf("csvText(%q) = %q, want %q", value, got, want)
+		}
 	}
 }
 

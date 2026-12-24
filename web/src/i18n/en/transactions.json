@@ -106,6 +106,7 @@
     "emptyPeriodTitle": "Nothing in {period}",
     "emptyPeriodBody": "Add a transaction, <link>import a CSV file</link> or look at all time."
   },
+  "exportCSV": "Download CSV",
   "categorize": {
     "allDone": "Every transaction already has a category.",
     "done": "{count, plural, one {Jev categorized # transaction.} other {Jev categorized # transactions.}}",

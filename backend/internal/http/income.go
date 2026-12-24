@@ -242,12 +242,14 @@ func incomeTypeLabel(item incomeItemView) string {
 	return label
 }
 
+// formulaStart finds where a spreadsheet could begin a cell with a formula.
+// Excel splits a CSV at semicolons in countries with a decimal comma, such as
+// Slovakia, so a cell can also begin inside the text.
+var formulaStart = regexp.MustCompile(`(^|[;\t\r\n])([ \x{a0}"]*[=+\-@＝＋－＠])`)
+
 // csvText keeps a spreadsheet from reading text as a formula.
 func csvText(value string) string {
-	if value != "" && strings.ContainsRune("=+-@\t\r", rune(value[0])) {
-		return "'" + value
-	}
-	return value
+	return formulaStart.ReplaceAllString(value, "$1'$2")
 }
 
 // exportIncome downloads the payments of a tax year as CSV: each amount in
