@@ -9,7 +9,7 @@ COPY web/next.config.ts web/tsconfig.json web/postcss.config.mjs web/eslint.conf
 COPY web/src/ ./src/
 RUN pnpm lint && pnpm build && pnpm typecheck
 
-FROM golang:1.26.5-bookworm AS backend
+FROM golang:1.26.12-bookworm AS backend
 RUN apt-get update && apt-get install -y --no-install-recommends tcl libssl-dev sqlite3 \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /tmp/sqlcipher
