@@ -19,6 +19,23 @@ Open <http://127.0.0.1:8080> and create the owner account.
 
 **Back up both the `budget_data` volume and `.local/secrets/database.key`.** You need the original key to restore the encrypted database. Run `make key` only on first setup.
 
+## Reset a forgotten owner password
+
+The owner can reset other users' passwords in the app. If the owner's own password is lost, set a new one from a terminal on the server.
+
+1. Find the app container with `docker ps`.
+2. Run the command below while the app is running. It asks for the new password twice and doesn't show what you type.
+
+   ```sh
+   docker exec -it CONTAINER /app/server reset-owner-password
+   ```
+
+3. Sign in with the email address that the command shows.
+
+In Coolify, you can also run `/app/server reset-owner-password` in the **Terminal** tab of the app. Without Docker, run `./.build/server reset-owner-password` from the repository root with the same `APP_` settings as the app.
+
+The reset signs the owner out on every device. After several failed sign-ins, the app can refuse even the new password for up to 5 minutes. Restart the app to skip that wait.
+
 ## Connect Trading 212
 
 1. [Create an API key](https://helpcentre.trading212.com/hc/en-us/articles/14584770928157-Trading-212-API-key) for your live or practice account. If you restrict access by IP, allow the server's public outbound IP.
