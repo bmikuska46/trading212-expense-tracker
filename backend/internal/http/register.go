@@ -1,8 +1,10 @@
 package httpserver
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/csv"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -225,13 +227,16 @@ func (f registerFilter) orderBy() string {
 const effectiveReview = `CASE WHEN t.review_status = 'needs_review' AND EXISTS (SELECT 1 FROM import_batches b
     WHERE b.id = t.import_batch_id AND b.review_status = 'confirmed') THEN 'confirmed' ELSE t.review_status END`
 
+// transferAccount names the account on the other side of a transfer.
+const transferAccount = `coalesce((SELECT oa.name FROM transfer_legs own
+        JOIN transfer_legs other ON other.transfer_id = own.transfer_id AND other.transaction_id != own.transaction_id
+        JOIN transactions ot ON ot.id = other.transaction_id JOIN accounts oa ON oa.id = ot.account_id
+        WHERE own.transaction_id = t.id), '')`
+
 const viewColumns = `SELECT t.id, t.account_id, a.name, t.local_date, t.kind, t.amount_minor, t.currency, t.eur_cents,
     t.notes, ` + effectiveReview + `, t.revision, t.payee_id, coalesce(p.name, ''), t.category_id, coalesce(c.name, ''),
     (SELECT count(*) FROM transaction_splits s WHERE s.transaction_id = t.id), t.refund_of_transaction_id,
-    coalesce((SELECT oa.name FROM transfer_legs own
-        JOIN transfer_legs other ON other.transfer_id = own.transfer_id AND other.transaction_id != own.transaction_id
-        JOIN transactions ot ON ot.id = other.transaction_id JOIN accounts oa ON oa.id = ot.account_id
-        WHERE own.transaction_id = t.id), ''),
+    ` + transferAccount + `,
     t.import_batch_id IS NOT NULL
 FROM transactions t` + registerJoins
 
@@ -316,6 +321,69 @@ func (a *api) listTransactions(w http.ResponseWriter, r *http.Request, _ *sessio
 		return
 	}
 	writeJSON(w, http.StatusOK, registerPage{Transactions: views, Total: total, Page: filter.page, PageSize: filter.pageSize})
+}
+
+// exportTransactions downloads every transaction that matches the register
+// filters as CSV, on all pages. Each part of a split has a row of its own, and
+// a category filter keeps only the matching parts, so the amounts add up to
+// the totals on the page.
+func (a *api) exportTransactions(w http.ResponseWriter, r *http.Request, _ *session) {
+	filter, fields := parseRegisterFilter(r.URL.Query())
+	if len(fields) > 0 {
+		writeFieldErrors(w, fields)
+		return
+	}
+	where, args := filter.where()
+	if filter.categoryID != 0 {
+		where += " AND coalesce(s.category_id, t.category_id) = ?"
+		args = append(args, filter.categoryID)
+	}
+	rows, err := a.store.DB.QueryContext(r.Context(), `SELECT t.id, t.local_date, t.kind, a.name, `+transferAccount+`,
+    coalesce(p.name, ''), coalesce(sc.name, c.name, ''), coalesce(s.amount_minor, t.amount_minor), t.currency,
+    coalesce(s.eur_cents, t.eur_cents), t.notes, coalesce(s.notes, ''), `+effectiveReview+`
+FROM transactions t`+registerJoins+`
+LEFT JOIN transaction_splits s ON s.transaction_id = t.id
+LEFT JOIN categories sc ON sc.id = s.category_id`+where+filter.orderBy()+", s.position", args...)
+	if err != nil {
+		internalError(w, "export transactions")
+		return
+	}
+	defer rows.Close()
+	var buffer bytes.Buffer
+	// Without this mark, Excel reads letters such as č in another encoding.
+	buffer.WriteString("\ufeff")
+	out := csv.NewWriter(&buffer)
+	_ = out.Write([]string{"Transaction", "Date", "Type", "Account", "Transfer account", "Payee", "Category",
+		"Amount", "Currency", "Amount EUR", "Notes", "Split notes", "Review status"})
+	for rows.Next() {
+		var id, minor, cents int64
+		var date, kind, account, transfer, payee, category, currency, notes, splitNotes, review string
+		if err := rows.Scan(&id, &date, &kind, &account, &transfer, &payee, &category, &minor, &currency, &cents,
+			&notes, &splitNotes, &review); err != nil {
+			internalError(w, "export transactions")
+			return
+		}
+		amount, err := decimal(minor, currency)
+		if err != nil {
+			internalError(w, "export transactions")
+			return
+		}
+		eur, err := decimal(cents, "EUR")
+		if err != nil {
+			internalError(w, "export transactions")
+			return
+		}
+		_ = out.Write([]string{strconv.FormatInt(id, 10), date, kind, csvText(account), csvText(transfer), csvText(payee),
+			csvText(category), amount, currency, eur, csvText(notes), csvText(splitNotes), review})
+	}
+	out.Flush()
+	if rows.Err() != nil || out.Error() != nil {
+		internalError(w, "export transactions")
+		return
+	}
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="transactions.csv"`)
+	_, _ = w.Write(buffer.Bytes())
 }
 
 type categoryTotal struct {

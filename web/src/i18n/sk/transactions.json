@@ -106,6 +106,7 @@
     "emptyPeriodTitle": "Žiadne transakcie, {period}",
     "emptyPeriodBody": "Pridajte transakciu, <link>importujte súbor CSV</link> alebo si pozrite celé obdobie."
   },
+  "exportCSV": "Stiahnuť CSV",
   "categorize": {
     "allDone": "Všetky transakcie už majú kategóriu.",
     "done": "{count, plural, one {Jev zaradil # transakciu do kategórie.} few {Jev zaradil # transakcie do kategórií.} other {Jev zaradil # transakcií do kategórií.}}",

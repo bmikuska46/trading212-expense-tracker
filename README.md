@@ -17,7 +17,7 @@ make docker-up
 
 Open <http://127.0.0.1:8080> and create the owner account.
 
-**Back up both the `budget_data` volume and `.local/secrets/database.key`.** You need the original key to restore the encrypted database. Run `make key` only on first setup.
+**Keep a copy of `.local/secrets/database.key` in a safe place, and [make backups](#back-up-and-restore).** Nobody can open the encrypted database or its backups without the original key. Run `make key` only on first setup.
 
 ## Reset a forgotten owner password
 
@@ -35,6 +35,48 @@ The owner can reset other users' passwords in the app. If the owner's own passwo
 In Coolify, you can also run `/app/server reset-owner-password` in the **Terminal** tab of the app. Without Docker, run `./.build/server reset-owner-password` from the repository root with the same `APP_` settings as the app.
 
 The reset signs the owner out on every device. After several failed sign-ins, the app can refuse even the new password for up to 5 minutes. Restart the app to skip that wait.
+
+## Back up and restore
+
+The backup command copies the database of every user while the app is running, then checks each copy. It never replaces an existing backup. Make one before each update.
+
+1. Create the backup. The command prints its path, such as `/data/backups/20260131T180000Z`.
+
+   ```sh
+   docker exec CONTAINER /app/server backup
+   ```
+
+2. Copy it off the server, so that you don't lose it together with the volume.
+
+   ```sh
+   docker cp CONTAINER:/data/backups/20260131T180000Z ./spend212-backup
+   ```
+
+3. Delete old backups from `/data/backups` when you no longer need them. The app never deletes them.
+
+The backup stays encrypted and doesn't contain the key. Store the key separately, because you need both to restore.
+
+To restore, stop the app first and use the same key that the backup was made with. Replace `VOLUME` with the name of the data volume from `docker volume ls` and `IMAGE` with the app image, which is `spend212:local` for `make docker-up`.
+
+1. Put the backup in the volume. The current data moves to a `before-restore` directory, and the command stops if that directory already exists.
+
+   ```sh
+   docker run --rm --user 0 -v VOLUME:/data -v "$PWD/spend212-backup:/backup:ro" --entrypoint sh IMAGE -ec '
+     test -f /backup/budget.db
+     mkdir -m 700 /data/before-restore
+     for item in /data/budget.db /data/budget.db-wal /data/budget.db-shm /data/users; do
+       if [ -e "$item" ]; then mv "$item" /data/before-restore/; fi
+     done
+     cp -R /backup/. /data/
+     chown -R 10001:10001 /data
+   '
+   ```
+
+2. Start the app and check your data. Passwords are again the ones from the time of the backup. Then delete `/data/before-restore`.
+
+Without Docker, run `./.build/server backup` from the repository root with the same `APP_` settings as the app. To restore, stop the app, move `budget.db`, `budget.db-wal`, `budget.db-shm`, and `users` out of the data directory, then copy the contents of the backup there.
+
+To get your transactions as a spreadsheet, open **Transactions** and select **Download CSV**. The file contains every transaction that matches the current filters.
 
 ## Connect Trading 212
 

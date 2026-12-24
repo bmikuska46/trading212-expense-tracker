@@ -71,7 +71,11 @@ func New(ctx context.Context, main *database.Store, build Build) (*Registry, err
 
 // Path is where a user other than the owner keeps their ledger.
 func (r *Registry) Path(userID int64) string {
-	return filepath.Join(filepath.Dir(r.main.Path), "users", strconv.FormatInt(userID, 10)+".db")
+	return ledgerPath(r.main.Path, userID)
+}
+
+func ledgerPath(mainPath string, userID int64) string {
+	return filepath.Join(filepath.Dir(mainPath), "users", strconv.FormatInt(userID, 10)+".db")
 }
 
 // Open opens the ledgers of all users other than the owner.

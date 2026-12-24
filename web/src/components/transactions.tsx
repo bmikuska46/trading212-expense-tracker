@@ -12,7 +12,7 @@ import {
 import { useCallback, useEffect, useEffectEvent, useMemo, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { useTranslations } from "next-intl";
-import { ArrowDownToLine, ChevronLeft, ChevronRight, CornerDownLeft, Search, Sparkles, X } from "lucide-react";
+import { ArrowDownToLine, ChevronLeft, ChevronRight, CornerDownLeft, Download, Search, Sparkles, X } from "lucide-react";
 import {
   ApiError, bulkTransactions, categorizeTransactions, getStatistics, listAccounts, listCategories, listIntegrations,
   listTransactions, registerSearch, ledgerQueries,
@@ -665,6 +665,18 @@ function CategorizeButton({ report }: { report: (message: string) => void }) {
   </Button>;
 }
 
+// ExportButton downloads every transaction that matches the filters.
+function ExportButton({ query }: { query: RegisterQuery }) {
+  const t = useTranslations("transactions");
+  const page = useQuery(registerPage(query));
+  if (!page.data?.total) return null;
+  return <Button size="sm" variant="outline" asChild>
+    <a href={`/api/transactions.csv${registerSearch({ ...query, page: undefined, pageSize: undefined })}`} download>
+      <Download data-icon="inline-start" aria-hidden="true" />{t("exportCSV")}
+    </a>
+  </Button>;
+}
+
 export function Transactions() {
   const t = useTranslations("transactions");
   const params = useSearchParams();
@@ -714,7 +726,7 @@ export function Transactions() {
   const selectedAccount = query.account && /^\d+$/.test(query.account) ? Number(query.account) : undefined;
   const batch = query.batch && /^\d+$/.test(query.batch) ? Number(query.batch) : undefined;
   return <>
-    <PageToolbar><CategorizeButton report={setStatus} /></PageToolbar>
+    <PageToolbar><ExportButton query={query} /><CategorizeButton report={setStatus} /></PageToolbar>
     <p aria-live="polite" className="text-sm text-muted-foreground empty:hidden">{status}</p>
     {batch !== undefined && <ConfirmImport id={batch} report={(message) => setStatus(message)} />}
     {suggestion && <RuleOffer suggestion={suggestion} onDismiss={() => setSuggestion(null)} />}

@@ -152,6 +152,7 @@ func New(store *database.Store, webDirectory string, options Options) (http.Hand
 	mux.HandleFunc("POST /api/accounts", a.protected((*api).createAccount))
 	mux.HandleFunc("PUT /api/accounts/{id}/balance", a.protected((*api).setAccountBalance))
 	mux.HandleFunc("GET /api/transactions", a.protected((*api).listTransactions))
+	mux.HandleFunc("GET /api/transactions.csv", a.protected((*api).exportTransactions))
 	mux.HandleFunc("POST /api/transactions", a.protected((*api).createTransaction))
 	mux.HandleFunc("POST /api/transactions/bulk", a.protected((*api).bulkTransactions))
 	mux.HandleFunc("POST /api/transactions/categorize", a.protected((*api).categorizeTransactions))
