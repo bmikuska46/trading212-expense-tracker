@@ -122,3 +122,15 @@ func TestReadsProceedWhileAWriteTransactionIsOpen(t *testing.T) {
 		t.Fatalf("synchronous must be NORMAL under WAL: %d, %v", synchronous, err)
 	}
 }
+
+func TestConnectNeverCreatesADatabase(t *testing.T) {
+	_, path, keyFile := testStore(t)
+	missing := filepath.Join(filepath.Dir(path), "missing.db")
+	if store, err := Connect(context.Background(), missing, keyFile); err == nil {
+		store.DB.Close()
+		t.Fatal("connecting to a missing database must fail")
+	}
+	if _, err := os.Stat(missing); !os.IsNotExist(err) {
+		t.Fatalf("a missing database was created: %v", err)
+	}
+}

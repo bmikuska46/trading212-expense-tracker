@@ -86,9 +86,10 @@ func readKey(path string) (string, error) {
 	return key, nil
 }
 
+// Open opens a ledger for the app, creating and migrating it when needed.
 func Open(ctx context.Context, path, keyFile string) (*Store, error) {
-	key, err := readKey(keyFile)
-	if err != nil {
+	// A bad key must not leave a new, empty database behind.
+	if _, err := readKey(keyFile); err != nil {
 		return nil, err
 	}
 	absolute, err := filepath.Abs(path)
@@ -108,6 +109,31 @@ func Open(ctx context.Context, path, keyFile string) (*Store, error) {
 	}
 	if err := os.Chmod(absolute, 0600); err != nil {
 		return nil, errors.New("cannot protect database file")
+	}
+	store, err := Connect(ctx, absolute, keyFile)
+	if err != nil {
+		return nil, err
+	}
+	if err := store.migrate(ctx); err != nil {
+		store.DB.Close()
+		return nil, err
+	}
+	return store, nil
+}
+
+// Connect opens a database that already exists and leaves its schema alone,
+// so a server command can work beside the running app.
+func Connect(ctx context.Context, path, keyFile string) (*Store, error) {
+	key, err := readKey(keyFile)
+	if err != nil {
+		return nil, err
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return nil, errors.New("invalid database path")
+	}
+	if info, err := os.Stat(absolute); err != nil || !info.Mode().IsRegular() {
+		return nil, errors.New("there is no database at " + absolute)
 	}
 	uri := url.URL{Scheme: "file", Path: absolute}
 	// SQLCipher applies the URI key before the driver's startup PRAGMAs read the schema.
@@ -158,7 +184,7 @@ func Open(ctx context.Context, path, keyFile string) (*Store, error) {
 	db.SetMaxOpenConns(4)
 	db.SetMaxIdleConns(4)
 	store := &Store{DB: db, Queries: dbgen.New(db), Path: absolute, KeyFile: keyFile}
-	if err := store.initialize(ctx); err != nil {
+	if err := store.verifyCipher(ctx); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -189,7 +215,7 @@ func cipherVersion(conn *sqlite3.SQLiteConn) (string, error) {
 	return version, nil
 }
 
-func (s *Store) initialize(ctx context.Context) error {
+func (s *Store) verifyCipher(ctx context.Context) error {
 	if err := s.DB.QueryRowContext(ctx, "PRAGMA cipher_version").Scan(&s.CipherVersion); err != nil {
 		var safe safeError
 		if errors.As(err, &safe) {
@@ -197,7 +223,7 @@ func (s *Store) initialize(ctx context.Context) error {
 		}
 		return errors.New("cannot verify SQLCipher")
 	}
-	return s.migrate(ctx)
+	return nil
 }
 
 // Remove deletes a closed database file with its write-ahead log.
